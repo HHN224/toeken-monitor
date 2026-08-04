@@ -153,7 +153,8 @@ h3 {
   background: #222c3b;
   box-shadow: 0 1px 5px rgb(0 0 0 / 20%);
 }
-.refresh-button {
+.refresh-button,
+.action-button {
   display: inline-flex;
   align-items: center;
   gap: 8px;
@@ -162,6 +163,29 @@ h3 {
   border-radius: 9px;
   color: #c8d2e2;
   background: #151e2b;
+}
+.action-button {
+  color: #9facc0;
+  background: transparent;
+}
+.action-button:hover,
+.refresh-button:hover {
+  border-color: #506482;
+  color: #e0e7f2;
+}
+.danger-button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 8px;
+  border: 1px solid transparent;
+  border-radius: 7px;
+  color: #956e78;
+  background: transparent;
+}
+.danger-button:hover {
+  color: #e39aa8;
+  background: rgb(93 39 52 / 18%);
 }
 .spin {
   animation: spin 1s linear infinite;
@@ -228,6 +252,14 @@ h3 {
 .notice span {
   color: #c98d98;
   font-size: 13px;
+  .notice-success {
+    border-color: #29483f;
+    color: #87d1b1;
+    background: rgb(35 83 67 / 20%);
+  }
+  .notice-success span {
+    color: #82bba4;
+  }
 }
 .metric-grid {
   display: grid;
@@ -443,12 +475,25 @@ h3 {
   font-size: 11px;
 }
 footer {
-  gap: 8px;
+  justify-content: space-between;
+  gap: 16px;
   padding: 18px 2px 0;
   color: #65758a;
   font-size: 11px;
 }
 .health-dot {
+  .footer-status,
+  .footer-actions {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+  .footer-actions {
+    justify-content: flex-end;
+  }
+  .footer-actions > span {
+    color: #526176;
+  }
   width: 7px;
   height: 7px;
   border-radius: 50%;

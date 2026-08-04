@@ -8,9 +8,11 @@ import {
   ChevronRight,
   Coins,
   Database,
+  Download,
   FolderGit2,
   RefreshCw,
   Sparkles,
+  Trash2,
 } from 'lucide-react';
 import {
   Area,
@@ -48,6 +50,8 @@ export function App(): React.JSX.Element {
   const [ranking, setRanking] = useState<RankingMode>('client');
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [workingAction, setWorkingAction] = useState<'export' | 'delete' | null>(null);
+  const [message, setMessage] = useState<string | null>(null);
 
   useEffect(() => {
     let active = true;
@@ -103,6 +107,42 @@ export function App(): React.JSX.Element {
       setRefreshing(false);
     }
   }
+  async function exportCsv(): Promise<void> {
+    setWorkingAction('export');
+    setError(null);
+    setMessage(null);
+    try {
+      const result = await window.usageMonitor.exportCsv(range);
+      if (!result.canceled) {
+        setMessage(`Exported ${formatInteger(result.rows)} events to ${result.fileName ?? 'CSV'}.`);
+      }
+    } catch (cause) {
+      setError(errorMessage(cause));
+    } finally {
+      setWorkingAction(null);
+    }
+  }
+
+  async function deleteImportedUsage(): Promise<void> {
+    if (
+      !window.confirm(
+        'Delete all imported usage metadata? Existing source history will not be re-imported unless the local database is rebuilt.',
+      )
+    )
+      return;
+    setWorkingAction('delete');
+    setError(null);
+    setMessage(null);
+    try {
+      const result = await window.usageMonitor.deleteImportedUsage();
+      setOverview(await window.usageMonitor.getOverview(range));
+      setMessage(`Deleted ${formatInteger(result.deletedUsageEvents)} imported usage events.`);
+    } catch (cause) {
+      setError(errorMessage(cause));
+    } finally {
+      setWorkingAction(null);
+    }
+  }
 
   const normalizationCoverage = overview
     ? ratio(overview.totals.normalizedEvents, overview.totals.events)
@@ -137,6 +177,15 @@ export function App(): React.JSX.Element {
               </button>
             ))}
           </div>
+          <button
+            className="action-button"
+            disabled={workingAction !== null}
+            onClick={() => void exportCsv()}
+            type="button"
+          >
+            <Download size={15} />
+            {workingAction === 'export' ? 'Exporting' : 'Export CSV'}
+          </button>
           <button
             className="refresh-button"
             disabled={refreshing}
@@ -173,6 +222,15 @@ export function App(): React.JSX.Element {
         </section>
       ) : null}
 
+      {message ? (
+        <section className="notice notice-success">
+          <Check size={18} />
+          <div>
+            <strong>Done</strong>
+            <span>{message}</span>
+          </div>
+        </section>
+      ) : null}
       <section className="metric-grid" aria-label="Usage summary">
         <MetricCard
           detail={`${formatPercent(normalizationCoverage)} normalized coverage`}
@@ -361,10 +419,24 @@ export function App(): React.JSX.Element {
       </section>
 
       <footer>
-        <span className={overview ? 'health-dot health-ready' : 'health-dot'} />
-        {overview
-          ? `Last synchronized ${syncLabel(overview.lastSuccessfulSyncAt)}`
-          : 'Loading local usage metadata…'}
+        <div className="footer-status">
+          <span className={overview ? 'health-dot health-ready' : 'health-dot'} />
+          {overview
+            ? `Last synchronized ${syncLabel(overview.lastSuccessfulSyncAt)}`
+            : 'Loading local usage metadata…'}
+        </div>
+        <div className="footer-actions">
+          <span>Imported history stays local.</span>
+          <button
+            className="danger-button"
+            disabled={workingAction !== null}
+            onClick={() => void deleteImportedUsage()}
+            type="button"
+          >
+            <Trash2 size={13} />
+            {workingAction === 'delete' ? 'Deleting' : 'Delete imported data'}
+          </button>
+        </div>
       </footer>
     </main>
   );

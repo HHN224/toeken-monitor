@@ -229,7 +229,7 @@ export class DashboardQuery {
   }
 }
 
-function startOfRange(range: RangePreset): string | null {
+export function startOfRange(range: RangePreset): string | null {
   if (range === 'all') return null;
   const date = new Date();
   date.setHours(0, 0, 0, 0);

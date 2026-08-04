@@ -1,6 +1,7 @@
 import { z } from 'zod';
 
 import type { DashboardOverview, RangePreset } from './dashboard';
+import type { DeleteResult, ExportResult } from './data-management';
 
 export const agentClientIds = ['opencode', 'pi', 'claude-code', 'codex'] as const;
 
@@ -30,4 +31,6 @@ export interface UsageMonitorApi {
   getBootstrapState(): Promise<BootstrapState>;
   getOverview(range: RangePreset): Promise<DashboardOverview>;
   refresh(range: RangePreset): Promise<DashboardOverview>;
+  exportCsv(range: RangePreset): Promise<ExportResult>;
+  deleteImportedUsage(): Promise<DeleteResult>;
 }

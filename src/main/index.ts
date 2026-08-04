@@ -1,9 +1,11 @@
+import { writeFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
-import { join } from 'node:path';
+import { basename, join } from 'node:path';
 
-import { app, BrowserWindow, ipcMain } from 'electron';
+import { app, BrowserWindow, dialog, ipcMain } from 'electron';
 
 import { BootstrapStateSchema } from '../shared/contracts';
+import { DeleteResultSchema, ExportResultSchema } from '../shared/data-management';
 import { DashboardOverviewSchema, RangePresetSchema } from '../shared/dashboard';
 import { ApplicationRuntime } from './application-runtime';
 
@@ -22,6 +24,34 @@ function registerIpcHandlers(application: ApplicationRuntime): void {
     await application.refresh();
     return DashboardOverviewSchema.parse(application.overview(preset));
   });
+  ipcMain.handle('usage:export', async (_event, range: unknown) => {
+    const preset = RangePresetSchema.parse(range);
+    const exported = application.exportCsv(preset);
+    const date = new Date().toISOString().slice(0, 10);
+    const result = await dialog.showSaveDialog({
+      title: 'Export usage metadata',
+      defaultPath: join(app.getPath('documents'), `usage-monitor-${preset}-${date}.csv`),
+      filters: [{ name: 'CSV files', extensions: ['csv'] }],
+      properties: ['createDirectory', 'showOverwriteConfirmation'],
+    });
+    if (result.canceled || !result.filePath) {
+      return ExportResultSchema.parse({
+        canceled: true,
+        rows: 0,
+        fileName: null,
+      });
+    }
+
+    await writeFile(result.filePath, exported.contents, 'utf8');
+    return ExportResultSchema.parse({
+      canceled: false,
+      rows: exported.rows,
+      fileName: basename(result.filePath),
+    });
+  });
+  ipcMain.handle('usage:delete-imported', async () =>
+    DeleteResultSchema.parse(await application.deleteImportedUsage()),
+  );
 }
 
 function createWindow(): BrowserWindow {

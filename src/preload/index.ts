@@ -6,6 +6,12 @@ import {
   type UsageMonitorApi,
 } from '../shared/contracts';
 import {
+  DeleteResultSchema,
+  ExportResultSchema,
+  type DeleteResult,
+  type ExportResult,
+} from '../shared/data-management';
+import {
   DashboardOverviewSchema,
   RangePresetSchema,
   type DashboardOverview,
@@ -32,6 +38,19 @@ const api: UsageMonitorApi = {
       RangePresetSchema.parse(range),
     );
     return DashboardOverviewSchema.parse(result);
+  },
+
+  async exportCsv(range: RangePreset): Promise<ExportResult> {
+    const result: unknown = await ipcRenderer.invoke(
+      'usage:export',
+      RangePresetSchema.parse(range),
+    );
+    return ExportResultSchema.parse(result);
+  },
+
+  async deleteImportedUsage(): Promise<DeleteResult> {
+    const result: unknown = await ipcRenderer.invoke('usage:delete-imported');
+    return DeleteResultSchema.parse(result);
   },
 };
 

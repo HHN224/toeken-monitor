@@ -3,10 +3,12 @@ import { join } from 'node:path';
 import type { DatabaseSync } from 'node:sqlite';
 
 import type { BootstrapState, CollectorStatus } from '../shared/contracts';
+import type { DeleteResult } from '../shared/data-management';
 import type { DashboardOverview, RangePreset } from '../shared/dashboard';
 import { discoverSources } from './collectors/discovery';
 import { DashboardQuery } from './dashboard/dashboard-query';
 import { openMonitorDatabase } from './database/connection';
+import { DataManagementService, type CsvExport } from './data-management/data-management-service';
 import { IngestionService } from './ingestion/ingestion-service';
 import { PricingService } from './pricing/pricing-service';
 import { loadIdentityHasher } from './security/identity-hasher';
@@ -20,6 +22,7 @@ export class ApplicationRuntime {
     private readonly ingestion: IngestionService,
     private readonly pricing: PricingService,
     private readonly dashboard: DashboardQuery,
+    private readonly dataManagement: DataManagementService,
     private readonly homeDirectory: string,
     private readonly appVersion: string,
   ) {}
@@ -36,6 +39,7 @@ export class ApplicationRuntime {
       new IngestionService(database, homeDirectory, hasher),
       new PricingService(database),
       new DashboardQuery(database),
+      new DataManagementService(database),
       homeDirectory,
       appVersion,
     );
@@ -66,6 +70,15 @@ export class ApplicationRuntime {
 
   public overview(range: RangePreset): DashboardOverview {
     return this.dashboard.overview(range);
+  }
+
+  public exportCsv(range: RangePreset): CsvExport {
+    return this.dataManagement.exportCsv(range);
+  }
+
+  public async deleteImportedUsage(): Promise<DeleteResult> {
+    await this.activeRefresh;
+    return this.dataManagement.deleteImportedUsage();
   }
 
   public async refresh(): Promise<void> {

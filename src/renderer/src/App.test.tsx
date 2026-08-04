@@ -50,6 +50,8 @@ describe('App', () => {
       getBootstrapState: vi.fn().mockResolvedValue(bootstrap),
       getOverview: vi.fn().mockResolvedValue(overview),
       refresh: vi.fn().mockResolvedValue(overview),
+      exportCsv: vi.fn().mockResolvedValue({ canceled: false, rows: 12, fileName: 'usage.csv' }),
+      deleteImportedUsage: vi.fn().mockResolvedValue({ deletedUsageEvents: 12 }),
     };
   });
 
