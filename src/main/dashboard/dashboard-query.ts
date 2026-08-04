@@ -29,9 +29,9 @@ export class DashboardQuery {
     const aggregate = this.database
       .prepare(
         `SELECT COUNT(*) AS events,
-                SUM(CASE WHEN normalized_total_tokens IS NOT NULL THEN 1 ELSE 0 END) AS normalized_events,
+                COALESCE(SUM(CASE WHEN normalized_total_tokens IS NOT NULL THEN 1 ELSE 0 END), 0) AS normalized_events,
                 SUM(COALESCE(normalized_total_tokens, 0)) AS normalized_tokens,
-                SUM(CASE WHEN price_status = 'priced' THEN 1 ELSE 0 END) AS priced_events,
+                COALESCE(SUM(CASE WHEN price_status = 'priced' THEN 1 ELSE 0 END), 0) AS priced_events,
                 SUM(COALESCE(api_equivalent_cost_microusd, 0)) AS cost_microusd,
                 SUM(COALESCE(uncached_input_tokens, 0)) AS uncached_input,
                 SUM(COALESCE(cache_read_tokens, 0)) AS cache_read,

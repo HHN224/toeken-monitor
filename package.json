@@ -1,6 +1,6 @@
 {
   "name": "personal-usage-monitor",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "A private Windows desktop dashboard for local AI-agent token usage.",
   "private": true,
   "type": "module",
@@ -11,6 +11,7 @@
     "start": "electron-vite preview",
     "build": "electron-vite build",
     "package:win": "pnpm build && electron-builder --win nsis",
+    "smoke:packaged-ui": "node scripts/diagnose-packaged-ui.mjs \"release\\win-unpacked\\Personal Usage Monitor.exe\"",
     "lint": "eslint .",
     "typecheck": "tsc --noEmit -p tsconfig.node.json && tsc --noEmit -p tsconfig.web.json",
     "test": "vitest run",

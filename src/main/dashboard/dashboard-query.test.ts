@@ -8,6 +8,17 @@ import { UsageRepository } from '../database/usage-repository';
 import { DashboardQuery } from './dashboard-query';
 
 describe('DashboardQuery', () => {
+  it('returns zeroed totals for a fresh empty database', () => {
+    const database = openMonitorDatabase(':memory:');
+
+    const overview = new DashboardQuery(database).overview('today');
+
+    expect(overview.totals.events).toBe(0);
+    expect(overview.totals.normalizedEvents).toBe(0);
+    expect(overview.totals.pricedEvents).toBe(0);
+    database.close();
+  });
+
   it('returns validated aggregates without inventing unknown cost', () => {
     const database = openMonitorDatabase(':memory:');
     const repository = new UsageRepository(database, new IdentityHasher(Buffer.alloc(32, 2)));
