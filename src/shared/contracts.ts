@@ -1,5 +1,7 @@
 import { z } from 'zod';
 
+import type { DashboardOverview, RangePreset } from './dashboard';
+
 export const agentClientIds = ['opencode', 'pi', 'claude-code', 'codex'] as const;
 
 export const AgentClientIdSchema = z.enum(agentClientIds);
@@ -26,4 +28,6 @@ export type BootstrapState = z.infer<typeof BootstrapStateSchema>;
 
 export interface UsageMonitorApi {
   getBootstrapState(): Promise<BootstrapState>;
+  getOverview(range: RangePreset): Promise<DashboardOverview>;
+  refresh(range: RangePreset): Promise<DashboardOverview>;
 }

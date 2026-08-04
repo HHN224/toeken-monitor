@@ -4,34 +4,61 @@ import { render, screen } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { BootstrapState } from '../../shared/contracts';
+import type { DashboardOverview } from '../../shared/dashboard';
 import { App } from './App';
 
 const bootstrap: BootstrapState = {
   appVersion: '0.1.0',
   platform: 'win32',
-  databaseReady: false,
+  databaseReady: true,
   collectors: [
     {
       id: 'codex',
-      availability: 'missing',
-      lastSuccessfulSyncAt: null,
-      message: 'Collector discovery has not run yet.',
+      availability: 'available',
+      lastSuccessfulSyncAt: '2026-08-04T12:00:00.000Z',
+      message: null,
     },
   ],
+};
+
+const overview: DashboardOverview = {
+  range: 'today',
+  timeZone: 'Asia/Hong_Kong',
+  generatedAt: '2026-08-04T12:00:00.000Z',
+  lastSuccessfulSyncAt: '2026-08-04T12:00:00.000Z',
+  totals: {
+    events: 12,
+    normalizedEvents: 12,
+    normalizedTokens: 125_000,
+    pricedEvents: 10,
+    apiEquivalentCostMicrousd: 2_500_000,
+  },
+  tokens: { uncachedInput: 20_000, cacheRead: 75_000, cacheWrite: 5_000, output: 25_000 },
+  collectors: bootstrap.collectors,
+  byClient: [
+    { id: 'codex', events: 12, tokens: 125_000, costMicrousd: 2_500_000, pricedEvents: 10 },
+  ],
+  byProject: [],
+  byModel: [],
+  trend: [{ date: '2026-08-04', tokens: 125_000, costMicrousd: 2_500_000 }],
+  recentSessions: [],
 };
 
 describe('App', () => {
   beforeEach(() => {
     window.usageMonitor = {
       getBootstrapState: vi.fn().mockResolvedValue(bootstrap),
+      getOverview: vi.fn().mockResolvedValue(overview),
+      refresh: vi.fn().mockResolvedValue(overview),
     };
   });
 
-  it('loads bootstrap state through the restricted preload API', async () => {
+  it('renders validated dashboard data from the restricted preload API', async () => {
     render(<App />);
 
-    expect(await screen.findByText('Codex')).toBeInTheDocument();
-    expect(screen.getByText('v0.1.0')).toBeInTheDocument();
-    expect(window.usageMonitor.getBootstrapState).toHaveBeenCalledOnce();
+    expect(await screen.findByText('Normalized tokens')).toBeInTheDocument();
+    expect(screen.getByText('API-equivalent cost')).toBeInTheDocument();
+    expect(screen.getAllByText('Codex')).not.toHaveLength(0);
+    expect(window.usageMonitor.getOverview).toHaveBeenCalledWith('today');
   });
 });

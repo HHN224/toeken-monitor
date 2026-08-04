@@ -1,0 +1,239 @@
+import type { DatabaseSync } from 'node:sqlite';
+
+import {
+  DashboardOverviewSchema,
+  type DashboardOverview,
+  type RangePreset,
+} from '../../shared/dashboard';
+import type { AgentClientId, CollectorStatus } from '../../shared/contracts';
+
+interface AggregateRow {
+  events: number;
+  normalized_events: number;
+  normalized_tokens: number | null;
+  priced_events: number;
+  cost_microusd: number | null;
+  uncached_input: number | null;
+  cache_read: number | null;
+  cache_write: number | null;
+  output: number | null;
+}
+
+export class DashboardQuery {
+  public constructor(private readonly database: DatabaseSync) {}
+
+  public overview(range: RangePreset): DashboardOverview {
+    const start = startOfRange(range);
+    const filter = start ? 'WHERE usage_event.occurred_at_utc >= ?' : '';
+    const parameters = start ? [start] : [];
+    const aggregate = this.database
+      .prepare(
+        `SELECT COUNT(*) AS events,
+                SUM(CASE WHEN normalized_total_tokens IS NOT NULL THEN 1 ELSE 0 END) AS normalized_events,
+                SUM(COALESCE(normalized_total_tokens, 0)) AS normalized_tokens,
+                SUM(CASE WHEN price_status = 'priced' THEN 1 ELSE 0 END) AS priced_events,
+                SUM(COALESCE(api_equivalent_cost_microusd, 0)) AS cost_microusd,
+                SUM(COALESCE(uncached_input_tokens, 0)) AS uncached_input,
+                SUM(COALESCE(cache_read_tokens, 0)) AS cache_read,
+                SUM(COALESCE(cache_write_tokens, 0)) AS cache_write,
+                SUM(COALESCE(output_tokens, 0)) AS output
+           FROM usage_event
+           ${filter}`,
+      )
+      .get(...parameters) as unknown as AggregateRow;
+
+    const collectors = this.database
+      .prepare(
+        `SELECT client AS id, availability, last_successful_sync_at, message
+           FROM collector_state
+          ORDER BY CASE client
+            WHEN 'opencode' THEN 1
+            WHEN 'pi' THEN 2
+            WHEN 'claude-code' THEN 3
+            ELSE 4
+          END`,
+      )
+      .all()
+      .map((row) => {
+        const value = row as Record<string, unknown>;
+        return {
+          id: value.id as AgentClientId,
+          availability: value.availability as CollectorStatus['availability'],
+          lastSuccessfulSyncAt: (value.last_successful_sync_at as string | null) ?? null,
+          message: (value.message as string | null) ?? null,
+        };
+      });
+
+    const overview = {
+      range,
+      timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
+      generatedAt: new Date().toISOString(),
+      lastSuccessfulSyncAt:
+        collectors
+          .map((collector) => collector.lastSuccessfulSyncAt)
+          .filter((value): value is string => value !== null)
+          .sort()
+          .at(-1) ?? null,
+      totals: {
+        events: aggregate.events,
+        normalizedEvents: aggregate.normalized_events,
+        normalizedTokens: aggregate.normalized_tokens ?? 0,
+        pricedEvents: aggregate.priced_events,
+        apiEquivalentCostMicrousd: aggregate.cost_microusd ?? 0,
+      },
+      tokens: {
+        uncachedInput: aggregate.uncached_input ?? 0,
+        cacheRead: aggregate.cache_read ?? 0,
+        cacheWrite: aggregate.cache_write ?? 0,
+        output: aggregate.output ?? 0,
+      },
+      collectors,
+      byClient: this.clientBreakdown(filter, parameters),
+      byProject: this.namedBreakdown('project', filter, parameters),
+      byModel: this.namedBreakdown('model', filter, parameters),
+      trend: this.trend(filter, parameters),
+      recentSessions: this.recentSessions(filter, parameters),
+    };
+    return DashboardOverviewSchema.parse(overview);
+  }
+
+  private clientBreakdown(filter: string, parameters: string[]) {
+    return this.database
+      .prepare(
+        `SELECT client AS id,
+                COUNT(*) AS events,
+                SUM(COALESCE(normalized_total_tokens, 0)) AS tokens,
+                SUM(COALESCE(api_equivalent_cost_microusd, 0)) AS cost_microusd,
+                SUM(CASE WHEN price_status = 'priced' THEN 1 ELSE 0 END) AS priced_events
+           FROM usage_event
+           ${filter}
+          GROUP BY client
+          ORDER BY tokens DESC`,
+      )
+      .all(...parameters)
+      .map((row) => {
+        const value = row as Record<string, unknown>;
+        return {
+          id: value.id,
+          events: value.events,
+          tokens: value.tokens ?? 0,
+          costMicrousd: value.cost_microusd ?? 0,
+          pricedEvents: value.priced_events,
+        };
+      });
+  }
+
+  private namedBreakdown(kind: 'project' | 'model', filter: string, parameters: string[]) {
+    const joins =
+      kind === 'project'
+        ? `JOIN workspace ON workspace.id = usage_event.workspace_id
+           JOIN project ON project.id = workspace.project_id`
+        : `LEFT JOIN observed_model ON observed_model.id = usage_event.observed_model_id
+           LEFT JOIN canonical_model ON canonical_model.id = usage_event.canonical_model_id`;
+    const id =
+      kind === 'project' ? 'project.id' : 'COALESCE(canonical_model.id, observed_model.id)';
+    const name =
+      kind === 'project'
+        ? 'project.name'
+        : "COALESCE(canonical_model.display_name, observed_model.model, 'Unknown model')";
+    const detail =
+      kind === 'project' ? 'NULL' : 'COALESCE(canonical_model.provider, observed_model.provider)';
+    const where = filter
+      ? `${filter} AND ${kind === 'project' ? 'project.id' : id} IS NOT NULL`
+      : `WHERE ${kind === 'project' ? 'project.id' : id} IS NOT NULL`;
+
+    return this.database
+      .prepare(
+        `SELECT ${id} AS id,
+                ${name} AS name,
+                ${detail} AS detail,
+                COUNT(*) AS events,
+                SUM(COALESCE(normalized_total_tokens, 0)) AS tokens,
+                SUM(COALESCE(api_equivalent_cost_microusd, 0)) AS cost_microusd
+           FROM usage_event
+           ${joins}
+           ${where}
+          GROUP BY ${id}, ${name}, ${detail}
+          ORDER BY tokens DESC
+          LIMIT 12`,
+      )
+      .all(...parameters)
+      .map((row) => {
+        const value = row as Record<string, unknown>;
+        return {
+          id: value.id,
+          name: value.name,
+          detail: value.detail ?? null,
+          events: value.events,
+          tokens: value.tokens ?? 0,
+          costMicrousd: value.cost_microusd ?? 0,
+        };
+      });
+  }
+
+  private trend(filter: string, parameters: string[]) {
+    return this.database
+      .prepare(
+        `SELECT strftime('%Y-%m-%d', occurred_at_utc, 'localtime') AS date,
+                SUM(COALESCE(normalized_total_tokens, 0)) AS tokens,
+                SUM(COALESCE(api_equivalent_cost_microusd, 0)) AS cost_microusd
+           FROM usage_event
+           ${filter}
+          GROUP BY date
+          ORDER BY date`,
+      )
+      .all(...parameters)
+      .map((row) => {
+        const value = row as Record<string, unknown>;
+        return {
+          date: value.date,
+          tokens: value.tokens ?? 0,
+          costMicrousd: value.cost_microusd ?? 0,
+        };
+      });
+  }
+
+  private recentSessions(filter: string, parameters: string[]) {
+    return this.database
+      .prepare(
+        `SELECT usage_event.source_session_hash AS id,
+                usage_event.client,
+                MAX(project.name) AS project,
+                MAX(COALESCE(canonical_model.display_name, observed_model.model)) AS model,
+                MAX(usage_event.occurred_at_utc) AS last_event_at,
+                COUNT(*) AS events,
+                SUM(COALESCE(usage_event.normalized_total_tokens, 0)) AS tokens
+           FROM usage_event
+           LEFT JOIN workspace ON workspace.id = usage_event.workspace_id
+           LEFT JOIN project ON project.id = workspace.project_id
+           LEFT JOIN observed_model ON observed_model.id = usage_event.observed_model_id
+           LEFT JOIN canonical_model ON canonical_model.id = usage_event.canonical_model_id
+           ${filter}
+          GROUP BY usage_event.source_session_hash, usage_event.client
+          ORDER BY last_event_at DESC
+          LIMIT 10`,
+      )
+      .all(...parameters)
+      .map((row) => {
+        const value = row as Record<string, unknown>;
+        return {
+          id: value.id,
+          client: value.client,
+          project: value.project ?? null,
+          model: value.model ?? null,
+          lastEventAt: value.last_event_at,
+          events: value.events,
+          tokens: value.tokens ?? 0,
+        };
+      });
+  }
+}
+
+function startOfRange(range: RangePreset): string | null {
+  if (range === 'all') return null;
+  const date = new Date();
+  date.setHours(0, 0, 0, 0);
+  if (range === '7d') date.setDate(date.getDate() - 6);
+  if (range === '30d') date.setDate(date.getDate() - 29);
+  return date.toISOString();
+}

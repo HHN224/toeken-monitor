@@ -1,36 +1,115 @@
-import { useEffect, useState } from 'react';
-import { Activity, AlertCircle, Coins, Database, RefreshCw, Sparkles } from 'lucide-react';
+import { useEffect, useMemo, useState } from 'react';
+import {
+  Activity,
+  AlertCircle,
+  Box,
+  BrainCircuit,
+  Check,
+  ChevronRight,
+  Coins,
+  Database,
+  FolderGit2,
+  RefreshCw,
+  Sparkles,
+} from 'lucide-react';
+import {
+  Area,
+  AreaChart,
+  CartesianGrid,
+  ResponsiveContainer,
+  Tooltip,
+  XAxis,
+  YAxis,
+} from 'recharts';
 
-import type { BootstrapState } from '../../shared/contracts';
+import type { AgentClientId, BootstrapState } from '../../shared/contracts';
+import type { DashboardOverview, RangePreset } from '../../shared/dashboard';
 
-const clientLabels = {
+const clientLabels: Record<AgentClientId, string> = {
   opencode: 'OpenCode',
   pi: 'Pi Agent',
   'claude-code': 'Claude Code',
   codex: 'Codex',
-} as const;
+};
+
+const ranges: Array<{ id: RangePreset; label: string }> = [
+  { id: 'today', label: 'Today' },
+  { id: '7d', label: '7 days' },
+  { id: '30d', label: '30 days' },
+  { id: 'all', label: 'All time' },
+];
+
+type RankingMode = 'client' | 'project' | 'model';
 
 export function App(): React.JSX.Element {
   const [bootstrap, setBootstrap] = useState<BootstrapState | null>(null);
+  const [overview, setOverview] = useState<DashboardOverview | null>(null);
+  const [range, setRange] = useState<RangePreset>('today');
+  const [ranking, setRanking] = useState<RankingMode>('client');
+  const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
     let active = true;
-
-    window.usageMonitor
-      .getBootstrapState()
-      .then((state) => {
-        if (active) setBootstrap(state);
+    Promise.all([window.usageMonitor.getBootstrapState(), window.usageMonitor.getOverview(range)])
+      .then(([nextBootstrap, nextOverview]) => {
+        if (!active) return;
+        setBootstrap(nextBootstrap);
+        setOverview(nextOverview);
       })
       .catch((cause: unknown) => {
-        if (!active) return;
-        setError(cause instanceof Error ? cause.message : 'Unable to load application state.');
+        if (active) setError(errorMessage(cause));
       });
+
+    const interval = window.setInterval(() => {
+      void window.usageMonitor.getOverview(range).then((next) => {
+        if (active) setOverview(next);
+      });
+    }, 30_000);
 
     return () => {
       active = false;
+      window.clearInterval(interval);
     };
-  }, []);
+  }, [range]);
+
+  const rankingRows = useMemo(() => {
+    if (!overview) return [];
+    if (ranking === 'client') {
+      return overview.byClient.map((row) => ({
+        id: row.id,
+        name: clientLabels[row.id],
+        detail: `${formatInteger(row.events)} responses`,
+        tokens: row.tokens,
+        costMicrousd: row.costMicrousd,
+      }));
+    }
+    return (ranking === 'project' ? overview.byProject : overview.byModel).map((row) => ({
+      ...row,
+      detail: row.detail ?? `${formatInteger(row.events)} responses`,
+    }));
+  }, [overview, ranking]);
+
+  async function refresh(): Promise<void> {
+    setRefreshing(true);
+    setError(null);
+    try {
+      const next = await window.usageMonitor.refresh(range);
+      setOverview(next);
+      setBootstrap(await window.usageMonitor.getBootstrapState());
+    } catch (cause) {
+      setError(errorMessage(cause));
+    } finally {
+      setRefreshing(false);
+    }
+  }
+
+  const normalizationCoverage = overview
+    ? ratio(overview.totals.normalizedEvents, overview.totals.events)
+    : 0;
+  const pricingCoverage = overview
+    ? ratio(overview.totals.pricedEvents, overview.totals.events)
+    : 0;
 
   return (
     <main className="app-shell">
@@ -45,19 +124,40 @@ export function App(): React.JSX.Element {
           </div>
         </div>
 
-        <button className="refresh-button" disabled type="button">
-          <RefreshCw size={15} />
-          Refresh
-        </button>
+        <div className="toolbar">
+          <div className="range-tabs" aria-label="Date range">
+            {ranges.map((item) => (
+              <button
+                className={range === item.id ? 'range-tab active' : 'range-tab'}
+                key={item.id}
+                onClick={() => setRange(item.id)}
+                type="button"
+              >
+                {item.label}
+              </button>
+            ))}
+          </div>
+          <button
+            className="refresh-button"
+            disabled={refreshing}
+            onClick={() => void refresh()}
+            type="button"
+          >
+            <RefreshCw className={refreshing ? 'spin' : ''} size={15} />
+            {refreshing ? 'Refreshing' : 'Refresh'}
+          </button>
+        </div>
       </header>
 
       <section className="hero-copy">
         <div>
-          <span className="period-pill">Today · Asia/Hong_Kong</span>
-          <h2>Your local AI usage, without the conversation content.</h2>
+          <span className="period-pill">
+            {ranges.find((item) => item.id === range)?.label} · {overview?.timeZone ?? 'Local time'}
+          </span>
+          <h2>Every agent. One honest usage picture.</h2>
           <p>
-            The secure desktop shell is ready. Collector discovery and historical import are the
-            next implementation milestone.
+            Local response metadata only—normalized across clients without copying prompts, replies,
+            code, or tool output.
           </p>
         </div>
         <div className="version-chip">v{bootstrap?.appVersion ?? '0.1.0'}</div>
@@ -67,59 +167,204 @@ export function App(): React.JSX.Element {
         <section className="notice notice-error">
           <AlertCircle size={18} />
           <div>
-            <strong>Application state unavailable</strong>
+            <strong>Refresh failed</strong>
             <span>{error}</span>
           </div>
         </section>
       ) : null}
 
       <section className="metric-grid" aria-label="Usage summary">
-        <MetricCard icon={<Activity size={18} />} label="Normalized tokens" value="—" />
-        <MetricCard icon={<Coins size={18} />} label="API-equivalent cost" value="—" />
-        <MetricCard icon={<Database size={18} />} label="Usage events" value="—" />
+        <MetricCard
+          detail={`${formatPercent(normalizationCoverage)} normalized coverage`}
+          icon={<Activity size={18} />}
+          label="Normalized tokens"
+          value={overview ? formatTokens(overview.totals.normalizedTokens) : '—'}
+        />
+        <MetricCard
+          detail={`${formatPercent(pricingCoverage)} exact price coverage`}
+          icon={<Coins size={18} />}
+          label="API-equivalent cost"
+          value={
+            overview && overview.totals.pricedEvents > 0
+              ? formatCost(overview.totals.apiEquivalentCostMicrousd)
+              : 'Unknown'
+          }
+        />
+        <MetricCard
+          detail="Model responses, not user turns"
+          icon={<Database size={18} />}
+          label="Usage events"
+          value={overview ? formatInteger(overview.totals.events) : '—'}
+        />
       </section>
 
-      <section className="content-grid">
-        <article className="panel collector-panel">
-          <div className="panel-heading">
-            <div>
-              <p className="eyebrow">Local sources</p>
-              <h3>Collector readiness</h3>
-            </div>
-            <span className="status-chip">Discovery pending</span>
+      <section className="dashboard-grid">
+        <article className="panel trend-panel">
+          <PanelHeading eyebrow="Observed usage" title="Token trend">
+            <span className="status-chip">{overview?.trend.length ?? 0} active days</span>
+          </PanelHeading>
+          <div className="chart-wrap">
+            {overview && overview.trend.length > 0 ? (
+              <ResponsiveContainer height="100%" width="100%">
+                <AreaChart data={overview.trend} margin={{ left: 0, right: 8, top: 16, bottom: 0 }}>
+                  <defs>
+                    <linearGradient id="token-fill" x1="0" x2="0" y1="0" y2="1">
+                      <stop offset="0%" stopColor="#819dff" stopOpacity={0.32} />
+                      <stop offset="100%" stopColor="#819dff" stopOpacity={0} />
+                    </linearGradient>
+                  </defs>
+                  <CartesianGrid stroke="#263244" strokeDasharray="3 6" vertical={false} />
+                  <XAxis
+                    axisLine={false}
+                    dataKey="date"
+                    tick={{ fill: '#75859b', fontSize: 11 }}
+                    tickLine={false}
+                  />
+                  <YAxis
+                    axisLine={false}
+                    tick={{ fill: '#75859b', fontSize: 11 }}
+                    tickFormatter={formatCompact}
+                    tickLine={false}
+                    width={48}
+                  />
+                  <Tooltip content={<ChartTooltip />} cursor={{ stroke: '#566dba' }} />
+                  <Area
+                    dataKey="tokens"
+                    fill="url(#token-fill)"
+                    stroke="#8ba5ff"
+                    strokeWidth={2}
+                    type="monotone"
+                  />
+                </AreaChart>
+              </ResponsiveContainer>
+            ) : (
+              <EmptyState icon={<Activity size={22} />} text="No usage in this range yet." />
+            )}
           </div>
+        </article>
 
+        <article className="panel token-panel">
+          <PanelHeading eyebrow="Composition" title="Token categories" />
+          <div className="token-stack">
+            <TokenRow
+              color="#91a8ff"
+              label="Uncached input"
+              value={overview?.tokens.uncachedInput ?? 0}
+            />
+            <TokenRow color="#69c8b3" label="Cache read" value={overview?.tokens.cacheRead ?? 0} />
+            <TokenRow
+              color="#d6a765"
+              label="Cache write"
+              value={overview?.tokens.cacheWrite ?? 0}
+            />
+            <TokenRow color="#bd8df2" label="Output" value={overview?.tokens.output ?? 0} />
+          </div>
+        </article>
+
+        <article className="panel ranking-panel">
+          <div className="panel-heading ranking-heading">
+            <div>
+              <p className="eyebrow">Attribution</p>
+              <h3>Where usage came from</h3>
+            </div>
+            <div className="mini-tabs">
+              {(['client', 'project', 'model'] as const).map((mode) => (
+                <button
+                  className={ranking === mode ? 'mini-tab active' : 'mini-tab'}
+                  key={mode}
+                  onClick={() => setRanking(mode)}
+                  type="button"
+                >
+                  {mode}
+                </button>
+              ))}
+            </div>
+          </div>
+          <div className="ranking-list">
+            {rankingRows.length > 0 ? (
+              rankingRows.slice(0, 8).map((row, index) => (
+                <div className="ranking-row" key={row.id}>
+                  <span className="rank-number">{String(index + 1).padStart(2, '0')}</span>
+                  <div className="ranking-copy">
+                    <strong>{row.name}</strong>
+                    <span>{row.detail}</span>
+                  </div>
+                  <div className="ranking-value">
+                    <strong>{formatTokens(row.tokens)}</strong>
+                    {row.costMicrousd > 0 ? <span>{formatCost(row.costMicrousd)}</span> : null}
+                  </div>
+                </div>
+              ))
+            ) : (
+              <EmptyState
+                icon={<FolderGit2 size={22} />}
+                text="No attribution data in this range."
+              />
+            )}
+          </div>
+        </article>
+
+        <article className="panel collector-panel">
+          <PanelHeading eyebrow="Local sources" title="Collector health">
+            <span className="status-chip">
+              {overview?.collectors.filter((item) => item.availability === 'available').length ?? 0}
+              /4 ready
+            </span>
+          </PanelHeading>
           <div className="collector-list">
-            {(bootstrap?.collectors ?? []).map((collector) => (
+            {(overview?.collectors ?? bootstrap?.collectors ?? []).map((collector) => (
               <div className="collector-row" key={collector.id}>
                 <div className="client-icon">{clientLabels[collector.id].slice(0, 1)}</div>
                 <div className="collector-copy">
                   <strong>{clientLabels[collector.id]}</strong>
-                  <span>{collector.message}</span>
+                  <span>{collector.message ?? syncLabel(collector.lastSuccessfulSyncAt)}</span>
                 </div>
-                <span className="collector-state">Pending</span>
+                <span className={`collector-state state-${collector.availability}`}>
+                  {collector.availability === 'available' ? (
+                    <Check size={12} />
+                  ) : (
+                    <AlertCircle size={12} />
+                  )}
+                  {collector.availability}
+                </span>
               </div>
             ))}
           </div>
         </article>
 
-        <article className="panel empty-panel">
-          <div className="empty-visual" aria-hidden="true">
-            <span />
-            <span />
-            <span />
-            <span />
-            <span />
+        <article className="panel sessions-panel">
+          <PanelHeading eyebrow="Drill-down" title="Recent sessions" />
+          <div className="session-list">
+            {(overview?.recentSessions ?? []).slice(0, 7).map((session) => (
+              <div className="session-row" key={`${session.client}:${session.id}`}>
+                <div className="session-icon">
+                  {session.project ? <FolderGit2 size={15} /> : <BrainCircuit size={15} />}
+                </div>
+                <div className="session-copy">
+                  <strong>{session.project ?? clientLabels[session.client]}</strong>
+                  <span>
+                    {session.model ?? 'Unknown model'} · {formatInteger(session.events)} responses
+                  </span>
+                </div>
+                <div className="session-value">
+                  <strong>{formatTokens(session.tokens)}</strong>
+                  <span>{formatDateTime(session.lastEventAt)}</span>
+                </div>
+                <ChevronRight size={14} />
+              </div>
+            ))}
+            {overview && overview.recentSessions.length === 0 ? (
+              <EmptyState icon={<Box size={22} />} text="No recent sessions in this range." />
+            ) : null}
           </div>
-          <p className="eyebrow">Usage trend</p>
-          <h3>Waiting for the first import</h3>
-          <p>Charts will appear after metadata-only Usage Events have been normalized.</p>
         </article>
       </section>
 
       <footer>
-        <span className={bootstrap ? 'health-dot health-ready' : 'health-dot'} />
-        {bootstrap ? 'Secure renderer boundary connected' : 'Connecting to main process…'}
+        <span className={overview ? 'health-dot health-ready' : 'health-dot'} />
+        {overview
+          ? `Last synchronized ${syncLabel(overview.lastSuccessfulSyncAt)}`
+          : 'Loading local usage metadata…'}
       </footer>
     </main>
   );
@@ -129,16 +374,122 @@ interface MetricCardProps {
   icon: React.ReactNode;
   label: string;
   value: string;
+  detail: string;
 }
 
-function MetricCard({ icon, label, value }: MetricCardProps): React.JSX.Element {
+function MetricCard({ icon, label, value, detail }: MetricCardProps): React.JSX.Element {
   return (
     <article className="metric-card">
       <div className="metric-icon">{icon}</div>
       <div>
         <p>{label}</p>
         <strong>{value}</strong>
+        <span>{detail}</span>
       </div>
     </article>
   );
+}
+
+function PanelHeading({
+  eyebrow,
+  title,
+  children,
+}: {
+  eyebrow: string;
+  title: string;
+  children?: React.ReactNode;
+}): React.JSX.Element {
+  return (
+    <div className="panel-heading">
+      <div>
+        <p className="eyebrow">{eyebrow}</p>
+        <h3>{title}</h3>
+      </div>
+      {children}
+    </div>
+  );
+}
+
+function TokenRow({ color, label, value }: { color: string; label: string; value: number }) {
+  return (
+    <div className="token-row">
+      <span className="token-swatch" style={{ backgroundColor: color }} />
+      <span>{label}</span>
+      <strong>{formatTokens(value)}</strong>
+    </div>
+  );
+}
+
+function EmptyState({ icon, text }: { icon: React.ReactNode; text: string }) {
+  return (
+    <div className="empty-state">
+      {icon}
+      <span>{text}</span>
+    </div>
+  );
+}
+
+function ChartTooltip({ active, payload, label }: Record<string, unknown>) {
+  const points = payload as Array<{ value: number }> | undefined;
+  if (!active || !points?.[0]) return null;
+  return (
+    <div className="chart-tooltip">
+      <span>{String(label)}</span>
+      <strong>{formatTokens(points[0].value)}</strong>
+    </div>
+  );
+}
+
+function ratio(value: number, total: number): number {
+  return total === 0 ? 0 : value / total;
+}
+
+function formatPercent(value: number): string {
+  return new Intl.NumberFormat(undefined, { style: 'percent', maximumFractionDigits: 0 }).format(
+    value,
+  );
+}
+
+function formatInteger(value: number): string {
+  return new Intl.NumberFormat().format(value);
+}
+
+function formatCompact(value: number): string {
+  return new Intl.NumberFormat(undefined, { notation: 'compact', maximumFractionDigits: 1 }).format(
+    value,
+  );
+}
+
+function formatTokens(value: number): string {
+  return value < 10_000 ? formatInteger(value) : formatCompact(value);
+}
+
+function formatCost(microusd: number): string {
+  return new Intl.NumberFormat(undefined, {
+    style: 'currency',
+    currency: 'USD',
+    minimumFractionDigits: 2,
+    maximumFractionDigits: microusd < 10_000 ? 4 : 2,
+  }).format(microusd / 1_000_000);
+}
+
+function formatDateTime(value: string): string {
+  return new Intl.DateTimeFormat(undefined, {
+    month: 'short',
+    day: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit',
+  }).format(new Date(value));
+}
+
+function syncLabel(value: string | null): string {
+  if (!value) return 'not synchronized yet';
+  const seconds = Math.max(0, Math.round((Date.now() - Date.parse(value)) / 1000));
+  if (seconds < 60) return 'just now';
+  if (seconds < 3600) return `${Math.floor(seconds / 60)}m ago`;
+  return `${Math.floor(seconds / 3600)}h ago`;
+}
+
+function errorMessage(cause: unknown): string {
+  return cause instanceof Error ? cause.message : 'Unable to load local usage data.';
 }

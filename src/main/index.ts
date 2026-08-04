@@ -1,48 +1,40 @@
+import { homedir } from 'node:os';
 import { join } from 'node:path';
 
 import { app, BrowserWindow, ipcMain } from 'electron';
 
-import {
-  BootstrapStateSchema,
-  type BootstrapState,
-  type CollectorStatus,
-} from '../shared/contracts';
+import { BootstrapStateSchema } from '../shared/contracts';
+import { DashboardOverviewSchema, RangePresetSchema } from '../shared/dashboard';
+import { ApplicationRuntime } from './application-runtime';
 
-const collectorIds = ['opencode', 'pi', 'claude-code', 'codex'] as const;
+let runtime: ApplicationRuntime | null = null;
+let stopping = false;
 
-function createInitialCollectorStatuses(): CollectorStatus[] {
-  return collectorIds.map((id) => ({
-    id,
-    availability: 'missing',
-    lastSuccessfulSyncAt: null,
-    message: 'Collector discovery has not run yet.',
-  }));
-}
-
-function getBootstrapState(): BootstrapState {
-  return BootstrapStateSchema.parse({
-    appVersion: app.getVersion(),
-    platform: process.platform,
-    databaseReady: false,
-    collectors: createInitialCollectorStatuses(),
+function registerIpcHandlers(application: ApplicationRuntime): void {
+  ipcMain.handle('app:get-bootstrap-state', () =>
+    BootstrapStateSchema.parse(application.bootstrap()),
+  );
+  ipcMain.handle('dashboard:get-overview', (_event, range: unknown) =>
+    DashboardOverviewSchema.parse(application.overview(RangePresetSchema.parse(range))),
+  );
+  ipcMain.handle('usage:refresh', async (_event, range: unknown) => {
+    const preset = RangePresetSchema.parse(range);
+    await application.refresh();
+    return DashboardOverviewSchema.parse(application.overview(preset));
   });
-}
-
-function registerIpcHandlers(): void {
-  ipcMain.handle('app:get-bootstrap-state', () => getBootstrapState());
 }
 
 function createWindow(): BrowserWindow {
   const window = new BrowserWindow({
-    width: 1280,
-    height: 800,
-    minWidth: 960,
-    minHeight: 640,
+    width: 1360,
+    height: 880,
+    minWidth: 1024,
+    minHeight: 680,
     show: false,
     backgroundColor: '#0c1017',
     autoHideMenuBar: true,
     webPreferences: {
-      preload: join(__dirname, '../preload/index.js'),
+      preload: join(__dirname, '../preload/index.mjs'),
       contextIsolation: true,
       nodeIntegration: false,
       sandbox: true,
@@ -51,7 +43,10 @@ function createWindow(): BrowserWindow {
 
   window.once('ready-to-show', () => window.show());
   window.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
-  window.webContents.on('will-navigate', (event) => event.preventDefault());
+  window.webContents.on('will-navigate', (event, url) => {
+    const currentUrl = window.webContents.getURL();
+    if (currentUrl && url !== currentUrl) event.preventDefault();
+  });
 
   if (process.env.ELECTRON_RENDERER_URL) {
     void window.loadURL(process.env.ELECTRON_RENDERER_URL);
@@ -62,9 +57,11 @@ function createWindow(): BrowserWindow {
   return window;
 }
 
-app.whenReady().then(() => {
-  registerIpcHandlers();
+app.whenReady().then(async () => {
+  runtime = await ApplicationRuntime.create(app.getPath('userData'), homedir(), app.getVersion());
+  registerIpcHandlers(runtime);
   createWindow();
+  runtime.start();
 
   app.on('activate', () => {
     if (BrowserWindow.getAllWindows().length === 0) createWindow();
@@ -72,5 +69,7 @@ app.whenReady().then(() => {
 });
 
 app.on('window-all-closed', () => {
-  app.quit();
+  if (stopping) return;
+  stopping = true;
+  void runtime?.stop().finally(() => app.quit());
 });
