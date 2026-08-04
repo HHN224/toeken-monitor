@@ -33,12 +33,12 @@ The application is retrospective. It does not enforce budgets, allocate team spe
 
 The following stores exist on the target machine. Paths must be discovered from the current user profile at runtime rather than hard-coded to a username.
 
-| Client | Confirmed store | Relevant shape | Collector note |
-| --- | --- | --- | --- |
-| OpenCode | `~/.local/share/opencode/opencode.db` | SQLite tables for messages, parts, sessions, projects, and workspaces; session rows expose input, output, reasoning, cache-read, cache-write, and cost totals | Prefer validated response-level data from message/part records. Treat session totals as reconciliation data, not additional events. |
-| Pi Agent | `~/.pi/agent/sessions` | JSON records expose provider, model, input, output, reasoning, cache read/write, and cost fields | Map provider-specific semantics; do not assume every provider uses Pi's fields identically. |
-| Claude Code | `~/.claude/projects` and session data | JSON records expose input/output plus cache creation and cache read, model, working directory, session ID, and timestamp | Cache-creation sub-breakdowns must not be added twice to their parent total. |
-| Codex | `~/.codex/sessions` | JSONL events expose `last_token_usage` and cumulative `total_token_usage`, including cached input and reasoning-output detail | Convert the single-response or delta signal into events. Never sum cumulative snapshots. |
+| Client      | Confirmed store                       | Relevant shape                                                                                                                                                | Collector note                                                                                                                      |
+| ----------- | ------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
+| OpenCode    | `~/.local/share/opencode/opencode.db` | SQLite tables for messages, parts, sessions, projects, and workspaces; session rows expose input, output, reasoning, cache-read, cache-write, and cost totals | Prefer validated response-level data from message/part records. Treat session totals as reconciliation data, not additional events. |
+| Pi Agent    | `~/.pi/agent/sessions`                | JSON records expose provider, model, input, output, reasoning, cache read/write, and cost fields                                                              | Map provider-specific semantics; do not assume every provider uses Pi's fields identically.                                         |
+| Claude Code | `~/.claude/projects` and session data | JSON records expose input/output plus cache creation and cache read, model, working directory, session ID, and timestamp                                      | Cache-creation sub-breakdowns must not be added twice to their parent total.                                                        |
+| Codex       | `~/.codex/sessions`                   | JSONL events expose `last_token_usage` and cumulative `total_token_usage`, including cached input and reasoning-output detail                                 | Convert the single-response or delta signal into events. Never sum cumulative snapshots.                                            |
 
 Client formats are private implementation details that may change. Each collector therefore owns format detection, version handling, and redacted fixtures.
 
