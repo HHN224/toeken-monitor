@@ -1,0 +1,85 @@
+import { readFile, readdir, stat } from 'node:fs/promises';
+import { extname, join, relative } from 'node:path';
+
+import type { AgentClientId } from '../../shared/contracts';
+import type { CollectorIssue, SourceUsageSample } from '../domain/source-usage';
+import { type IdentityHasher } from '../security/identity-hasher';
+import { parseClaudeSession } from './claude';
+import { parseCodexSession } from './codex';
+import { parsePiSession } from './pi';
+
+export interface JsonDirectoryCursor {
+  version: 1;
+  files: Record<string, string>;
+}
+
+export interface JsonDirectoryDelta {
+  samples: SourceUsageSample[];
+  issues: CollectorIssue[];
+  cursor: JsonDirectoryCursor;
+  scannedFiles: number;
+}
+
+export async function collectJsonDirectoryDelta(
+  client: Exclude<AgentClientId, 'opencode'>,
+  root: string,
+  previous: JsonDirectoryCursor | null,
+  hasher: IdentityHasher,
+): Promise<JsonDirectoryDelta> {
+  const files = await listSessionFiles(root);
+  const samples: SourceUsageSample[] = [];
+  const issues: CollectorIssue[] = [];
+  const nextFiles: Record<string, string> = {};
+  let scannedFiles = 0;
+
+  for (const file of files) {
+    const relativePath = relative(root, file);
+    const fileKey = hasher.hash('source-file', client, relativePath.replaceAll('\\', '/'));
+    try {
+      const fileStats = await stat(file);
+      const signature = `${fileStats.size}:${Math.trunc(fileStats.mtimeMs)}`;
+      nextFiles[fileKey] = signature;
+      if (previous?.files[fileKey] === signature) continue;
+
+      const text = await readFile(file, 'utf8');
+      const result = parseClientFile(client, text, file);
+      samples.push(...result.samples);
+      issues.push(...result.issues);
+      scannedFiles += 1;
+    } catch {
+      const oldSignature = previous?.files[fileKey];
+      if (oldSignature) nextFiles[fileKey] = oldSignature;
+      issues.push({
+        code: 'read_error',
+        sourceLocator: file,
+        recordNumber: null,
+        message: 'A session file could not be read; no content was logged.',
+      });
+    }
+  }
+
+  return { samples, issues, cursor: { version: 1, files: nextFiles }, scannedFiles };
+}
+
+async function listSessionFiles(root: string): Promise<string[]> {
+  const output: string[] = [];
+  const entries = await readdir(root, { withFileTypes: true });
+  for (const entry of entries) {
+    const location = join(root, entry.name);
+    if (entry.isDirectory()) output.push(...(await listSessionFiles(location)));
+    else if (['.json', '.jsonl', '.ndjson'].includes(extname(entry.name).toLowerCase())) {
+      output.push(location);
+    }
+  }
+  return output.sort();
+}
+
+function parseClientFile(
+  client: Exclude<AgentClientId, 'opencode'>,
+  text: string,
+  sourceLocator: string,
+) {
+  if (client === 'pi') return parsePiSession(text, sourceLocator);
+  if (client === 'claude-code') return parseClaudeSession(text, sourceLocator);
+  return parseCodexSession(text, sourceLocator);
+}
