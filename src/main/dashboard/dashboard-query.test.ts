@@ -5,9 +5,24 @@ import { knownTokens, notApplicableTokens } from '../domain/token-normalization'
 import { IdentityHasher } from '../security/identity-hasher';
 import { openMonitorDatabase } from '../database/connection';
 import { UsageRepository } from '../database/usage-repository';
-import { DashboardQuery } from './dashboard-query';
+import { DashboardQuery, fillMinuteTrend } from './dashboard-query';
 
 describe('DashboardQuery', () => {
+  it('fills inactive minutes with zero-token points', () => {
+    const result = fillMinuteTrend(
+      [
+        {
+          date: '2026-08-05T00:01:00',
+          tokens: 120,
+          costMicrousd: 30,
+        },
+      ],
+      new Date(2026, 7, 5, 0, 3, 45),
+    );
+
+    expect(result.map((point) => point.tokens)).toEqual([0, 120, 0, 0]);
+  });
+
   it('returns zeroed totals for a fresh empty database', () => {
     const database = openMonitorDatabase(':memory:');
 
@@ -58,6 +73,13 @@ describe('DashboardQuery', () => {
     expect(overview.totals.normalizedTokens).toBe(120);
     expect(overview.totals.apiEquivalentCostMicrousd).toBe(0);
     expect(overview.totals.pricedEvents).toBe(0);
+    expect(overview.trendGranularity).toBe('minute');
+    expect(overview.trend.some((point) => point.tokens === 120)).toBe(true);
+    expect(overview.trend.every((point) => /T\d{2}:\d{2}:00$/.test(point.date))).toBe(true);
+
+    const week = new DashboardQuery(database).overview('7d');
+    expect(week.trendGranularity).toBe('day');
+    expect(week.trend.every((point) => /^\d{4}-\d{2}-\d{2}$/.test(point.date))).toBe(true);
     database.close();
   });
 });

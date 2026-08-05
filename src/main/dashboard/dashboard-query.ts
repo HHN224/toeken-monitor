@@ -4,6 +4,8 @@ import {
   DashboardOverviewSchema,
   type DashboardOverview,
   type RangePreset,
+  type TrendGranularity,
+  type TrendPoint,
 } from '../../shared/dashboard';
 import type { AgentClientId, CollectorStatus } from '../../shared/contracts';
 
@@ -26,6 +28,7 @@ export class DashboardQuery {
     const start = startOfRange(range);
     const filter = start ? 'WHERE usage_event.occurred_at_utc >= ?' : '';
     const parameters = start ? [start] : [];
+    const trendGranularity: TrendGranularity = range === 'today' ? 'minute' : 'day';
     const aggregate = this.database
       .prepare(
         `SELECT COUNT(*) AS events,
@@ -91,7 +94,8 @@ export class DashboardQuery {
       byClient: this.clientBreakdown(filter, parameters),
       byProject: this.namedBreakdown('project', filter, parameters),
       byModel: this.namedBreakdown('model', filter, parameters),
-      trend: this.trend(filter, parameters),
+      trendGranularity,
+      trend: this.trend(filter, parameters, trendGranularity),
       recentSessions: this.recentSessions(filter, parameters),
     };
     return DashboardOverviewSchema.parse(overview);
@@ -171,10 +175,14 @@ export class DashboardQuery {
       });
   }
 
-  private trend(filter: string, parameters: string[]) {
-    return this.database
+  private trend(filter: string, parameters: string[], granularity: TrendGranularity): TrendPoint[] {
+    const bucketExpression =
+      granularity === 'minute'
+        ? "strftime('%Y-%m-%dT%H:%M:00', occurred_at_utc, 'localtime')"
+        : "strftime('%Y-%m-%d', occurred_at_utc, 'localtime')";
+    const points: TrendPoint[] = this.database
       .prepare(
-        `SELECT strftime('%Y-%m-%d', occurred_at_utc, 'localtime') AS date,
+        `SELECT ${bucketExpression} AS date,
                 SUM(COALESCE(normalized_total_tokens, 0)) AS tokens,
                 SUM(COALESCE(api_equivalent_cost_microusd, 0)) AS cost_microusd
            FROM usage_event
@@ -186,11 +194,13 @@ export class DashboardQuery {
       .map((row) => {
         const value = row as Record<string, unknown>;
         return {
-          date: value.date,
-          tokens: value.tokens ?? 0,
-          costMicrousd: value.cost_microusd ?? 0,
+          date: String(value.date),
+          tokens: Number(value.tokens ?? 0),
+          costMicrousd: Number(value.cost_microusd ?? 0),
         };
       });
+
+    return granularity === 'minute' ? fillMinuteTrend(points) : points;
   }
 
   private recentSessions(filter: string, parameters: string[]) {
@@ -236,4 +246,32 @@ export function startOfRange(range: RangePreset): string | null {
   if (range === '7d') date.setDate(date.getDate() - 6);
   if (range === '30d') date.setDate(date.getDate() - 29);
   return date.toISOString();
+}
+
+export function fillMinuteTrend(points: TrendPoint[], now = new Date()): TrendPoint[] {
+  if (points.length === 0) return [];
+
+  const byMinute = new Map(points.map((point) => [point.date, point]));
+  const start = new Date(now);
+  start.setHours(0, 0, 0, 0);
+  const end = new Date(now);
+  end.setSeconds(0, 0);
+  const result: TrendPoint[] = [];
+
+  for (const cursor = new Date(start); cursor <= end; cursor.setMinutes(cursor.getMinutes() + 1)) {
+    const date = localMinuteKey(cursor);
+    result.push(byMinute.get(date) ?? { date, tokens: 0, costMicrousd: 0 });
+  }
+
+  return result;
+}
+
+function localMinuteKey(date: Date): string {
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(
+    date.getHours(),
+  )}:${pad(date.getMinutes())}:00`;
+}
+
+function pad(value: number): string {
+  return String(value).padStart(2, '0');
 }

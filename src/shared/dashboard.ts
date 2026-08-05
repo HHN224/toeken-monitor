@@ -5,6 +5,9 @@ import { AgentClientIdSchema, CollectorStatusSchema } from './contracts';
 export const RangePresetSchema = z.enum(['today', '7d', '30d', 'all']);
 export type RangePreset = z.infer<typeof RangePresetSchema>;
 
+export const TrendGranularitySchema = z.enum(['minute', 'day']);
+export type TrendGranularity = z.infer<typeof TrendGranularitySchema>;
+
 export const TokenBreakdownSchema = z.object({
   uncachedInput: z.number().nonnegative(),
   cacheRead: z.number().nonnegative(),
@@ -67,6 +70,7 @@ export const DashboardOverviewSchema = z.object({
   byClient: z.array(ClientBreakdownRowSchema),
   byProject: z.array(NamedBreakdownRowSchema),
   byModel: z.array(NamedBreakdownRowSchema),
+  trendGranularity: TrendGranularitySchema,
   trend: z.array(TrendPointSchema),
   recentSessions: z.array(RecentSessionSchema),
 });

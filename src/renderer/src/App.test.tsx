@@ -40,7 +40,8 @@ const overview: DashboardOverview = {
   ],
   byProject: [],
   byModel: [],
-  trend: [{ date: '2026-08-04', tokens: 125_000, costMicrousd: 2_500_000 }],
+  trendGranularity: 'minute',
+  trend: [{ date: '2026-08-04T20:15:00', tokens: 125_000, costMicrousd: 2_500_000 }],
   recentSessions: [],
 };
 
@@ -60,6 +61,7 @@ describe('App', () => {
 
     expect(await screen.findByText('Normalized tokens')).toBeInTheDocument();
     expect(screen.getByText('API-equivalent cost')).toBeInTheDocument();
+    expect(screen.getByText("Today's token activity")).toBeInTheDocument();
     expect(screen.getAllByText('Codex')).not.toHaveLength(0);
     expect(window.usageMonitor.getOverview).toHaveBeenCalledWith('today');
   });

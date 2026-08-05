@@ -25,7 +25,7 @@ import {
 } from 'recharts';
 
 import type { AgentClientId, BootstrapState } from '../../shared/contracts';
-import type { DashboardOverview, RangePreset } from '../../shared/dashboard';
+import type { DashboardOverview, RangePreset, TrendGranularity } from '../../shared/dashboard';
 
 const clientLabels: Record<AgentClientId, string> = {
   opencode: 'OpenCode',
@@ -150,6 +150,8 @@ export function App(): React.JSX.Element {
   const pricingCoverage = overview
     ? ratio(overview.totals.pricedEvents, overview.totals.events)
     : 0;
+  const minuteTrend = overview?.trendGranularity === 'minute';
+  const activeTrendBuckets = overview?.trend.filter((point) => point.tokens > 0).length ?? 0;
 
   return (
     <main className="app-shell">
@@ -258,8 +260,15 @@ export function App(): React.JSX.Element {
 
       <section className="dashboard-grid">
         <article className="panel trend-panel">
-          <PanelHeading eyebrow="Observed usage" title="Token trend">
-            <span className="status-chip">{overview?.trend.length ?? 0} active days</span>
+          <PanelHeading
+            eyebrow="Observed usage"
+            title={minuteTrend ? "Today's token activity" : 'Token trend'}
+          >
+            <span className="status-chip">
+              {minuteTrend
+                ? `1-minute · ${activeTrendBuckets} active minutes`
+                : `${activeTrendBuckets} active days`}
+            </span>
           </PanelHeading>
           <div className="chart-wrap">
             {overview && overview.trend.length > 0 ? (
@@ -275,7 +284,11 @@ export function App(): React.JSX.Element {
                   <XAxis
                     axisLine={false}
                     dataKey="date"
+                    minTickGap={36}
                     tick={{ fill: '#75859b', fontSize: 11 }}
+                    tickFormatter={(value: string) =>
+                      formatTrendLabel(value, overview.trendGranularity)
+                    }
                     tickLine={false}
                   />
                   <YAxis
@@ -285,13 +298,19 @@ export function App(): React.JSX.Element {
                     tickLine={false}
                     width={48}
                   />
-                  <Tooltip content={<ChartTooltip />} cursor={{ stroke: '#566dba' }} />
+                  <Tooltip
+                    content={<ChartTooltip granularity={overview.trendGranularity} />}
+                    cursor={{ stroke: '#566dba' }}
+                  />
                   <Area
+                    activeDot={{ r: 3, strokeWidth: 0 }}
                     dataKey="tokens"
+                    dot={false}
                     fill="url(#token-fill)"
+                    isAnimationActive={false}
                     stroke="#8ba5ff"
                     strokeWidth={2}
-                    type="monotone"
+                    type={minuteTrend ? 'linear' : 'monotone'}
                   />
                 </AreaChart>
               </ResponsiveContainer>
@@ -501,12 +520,17 @@ function EmptyState({ icon, text }: { icon: React.ReactNode; text: string }) {
   );
 }
 
-function ChartTooltip({ active, payload, label }: Record<string, unknown>) {
+function ChartTooltip({
+  active,
+  payload,
+  label,
+  granularity,
+}: Record<string, unknown> & { granularity: TrendGranularity }) {
   const points = payload as Array<{ value: number }> | undefined;
   if (!active || !points?.[0]) return null;
   return (
     <div className="chart-tooltip">
-      <span>{String(label)}</span>
+      <span>{formatTrendLabel(String(label), granularity, true)}</span>
       <strong>{formatTokens(points[0].value)}</strong>
     </div>
   );
@@ -534,6 +558,19 @@ function formatCompact(value: number): string {
 
 function formatTokens(value: number): string {
   return value < 10_000 ? formatInteger(value) : formatCompact(value);
+}
+
+function formatTrendLabel(value: string, granularity: TrendGranularity, detailed = false): string {
+  const date = new Date(granularity === 'minute' ? value : `${value}T00:00:00`);
+  if (Number.isNaN(date.getTime())) return value;
+
+  const options: Intl.DateTimeFormatOptions =
+    granularity === 'minute'
+      ? detailed
+        ? { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' }
+        : { hour: '2-digit', minute: '2-digit' }
+      : { month: 'short', day: 'numeric' };
+  return new Intl.DateTimeFormat(undefined, options).format(date);
 }
 
 function formatCost(microusd: number): string {
