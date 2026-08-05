@@ -2,12 +2,13 @@ import type { DatabaseSync } from 'node:sqlite';
 
 import {
   DashboardOverviewSchema,
+  type ClientTokenBreakdown,
   type DashboardOverview,
   type RangePreset,
   type TrendGranularity,
   type TrendPoint,
 } from '../../shared/dashboard';
-import type { AgentClientId, CollectorStatus } from '../../shared/contracts';
+import { agentClientIds, type AgentClientId, type CollectorStatus } from '../../shared/contracts';
 
 interface AggregateRow {
   events: number;
@@ -180,7 +181,7 @@ export class DashboardQuery {
       granularity === 'minute'
         ? "strftime('%Y-%m-%dT%H:%M:00', occurred_at_utc, 'localtime')"
         : "strftime('%Y-%m-%d', occurred_at_utc, 'localtime')";
-    const points: TrendPoint[] = this.database
+    const aggregateRows = this.database
       .prepare(
         `SELECT ${bucketExpression} AS date,
                 SUM(COALESCE(normalized_total_tokens, 0)) AS tokens,
@@ -190,16 +191,40 @@ export class DashboardQuery {
           GROUP BY date
           ORDER BY date`,
       )
-      .all(...parameters)
-      .map((row) => {
-        const value = row as Record<string, unknown>;
-        return {
-          date: String(value.date),
-          tokens: Number(value.tokens ?? 0),
-          trendTokens: Number(value.tokens ?? 0),
-          costMicrousd: Number(value.cost_microusd ?? 0),
-        };
-      });
+      .all(...parameters) as Array<Record<string, unknown>>;
+    const clientRows = this.database
+      .prepare(
+        `SELECT ${bucketExpression} AS date,
+                client,
+                SUM(COALESCE(normalized_total_tokens, 0)) AS tokens
+           FROM usage_event
+           ${filter}
+          GROUP BY date, client
+          ORDER BY date`,
+      )
+      .all(...parameters) as Array<Record<string, unknown>>;
+    const tokensByDate = new Map<string, ClientTokenBreakdown>();
+
+    for (const row of clientRows) {
+      const date = String(row.date);
+      const client = row.client as AgentClientId;
+      const breakdown = tokensByDate.get(date) ?? emptyClientTokens();
+      breakdown[client] = Number(row.tokens ?? 0);
+      tokensByDate.set(date, breakdown);
+    }
+
+    const points: TrendPoint[] = aggregateRows.map((row) => {
+      const date = String(row.date);
+      const tokensByClient = tokensByDate.get(date) ?? emptyClientTokens();
+      return {
+        date,
+        tokens: Number(row.tokens ?? 0),
+        trendTokens: Number(row.tokens ?? 0),
+        tokensByClient,
+        trendTokensByClient: { ...tokensByClient },
+        costMicrousd: Number(row.cost_microusd ?? 0),
+      };
+    });
 
     return granularity === 'minute' ? smoothMinuteTrend(fillMinuteTrend(points)) : points;
   }
@@ -261,7 +286,16 @@ export function fillMinuteTrend(points: TrendPoint[], now = new Date()): TrendPo
 
   for (const cursor = new Date(start); cursor <= end; cursor.setMinutes(cursor.getMinutes() + 1)) {
     const date = localMinuteKey(cursor);
-    result.push(byMinute.get(date) ?? { date, tokens: 0, trendTokens: 0, costMicrousd: 0 });
+    result.push(
+      byMinute.get(date) ?? {
+        date,
+        tokens: 0,
+        trendTokens: 0,
+        tokensByClient: emptyClientTokens(),
+        trendTokensByClient: emptyClientTokens(),
+        costMicrousd: 0,
+      },
+    );
   }
 
   return result;
@@ -274,29 +308,58 @@ export function fillMinuteTrend(points: TrendPoint[], now = new Date()): TrendPo
 export function smoothMinuteTrend(points: TrendPoint[], sigmaMinutes = 4): TrendPoint[] {
   if (points.length === 0) return [];
   if (!Number.isFinite(sigmaMinutes) || sigmaMinutes <= 0) {
-    return points.map((point) => ({ ...point, trendTokens: point.tokens }));
+    return points.map((point) => ({
+      ...point,
+      trendTokens: point.tokens,
+      trendTokensByClient: { ...point.tokensByClient },
+    }));
   }
 
+  const smoothedTotal = smoothValues(
+    points.map((point) => point.tokens),
+    sigmaMinutes,
+  );
+  const smoothedByClient = Object.fromEntries(
+    agentClientIds.map((client) => [
+      client,
+      smoothValues(
+        points.map((point) => point.tokensByClient[client]),
+        sigmaMinutes,
+      ),
+    ]),
+  ) as Record<AgentClientId, number[]>;
+
+  return points.map((point, index) => ({
+    ...point,
+    trendTokens: smoothedTotal[index] ?? 0,
+    trendTokensByClient: Object.fromEntries(
+      agentClientIds.map((client) => [client, smoothedByClient[client][index] ?? 0]),
+    ) as ClientTokenBreakdown,
+  }));
+}
+
+function smoothValues(values: number[], sigmaMinutes: number): number[] {
   const radius = Math.max(1, Math.ceil(sigmaMinutes * 3));
   const kernel = Array.from({ length: radius * 2 + 1 }, (_, index) => {
     const distance = index - radius;
     return Math.exp(-(distance * distance) / (2 * sigmaMinutes * sigmaMinutes));
   });
   const kernelTotal = kernel.reduce((sum, weight) => sum + weight, 0);
-  const smoothed = points.map((_, pointIndex) =>
+  const smoothed = values.map((_, pointIndex) =>
     kernel.reduce((sum, weight, kernelIndex) => {
       const sourceIndex = pointIndex + kernelIndex - radius;
-      return sum + (points[sourceIndex]?.tokens ?? 0) * (weight / kernelTotal);
+      return sum + (values[sourceIndex] ?? 0) * (weight / kernelTotal);
     }, 0),
   );
-  const rawTotal = points.reduce((sum, point) => sum + point.tokens, 0);
+  const rawTotal = values.reduce((sum, tokens) => sum + tokens, 0);
   const smoothedTotal = smoothed.reduce((sum, tokens) => sum + tokens, 0);
   const areaCorrection = smoothedTotal > 0 ? rawTotal / smoothedTotal : 1;
 
-  return points.map((point, index) => ({
-    ...point,
-    trendTokens: (smoothed[index] ?? 0) * areaCorrection,
-  }));
+  return smoothed.map((tokens) => tokens * areaCorrection);
+}
+
+function emptyClientTokens(): ClientTokenBreakdown {
+  return { opencode: 0, pi: 0, 'claude-code': 0, codex: 0 };
 }
 
 function localMinuteKey(date: Date): string {

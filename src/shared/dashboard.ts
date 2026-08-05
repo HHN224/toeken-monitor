@@ -35,10 +35,20 @@ export const NamedBreakdownRowSchema = z.object({
 });
 export type NamedBreakdownRow = z.infer<typeof NamedBreakdownRowSchema>;
 
+export const ClientTokenBreakdownSchema = z.object({
+  opencode: z.number().nonnegative(),
+  pi: z.number().nonnegative(),
+  'claude-code': z.number().nonnegative(),
+  codex: z.number().nonnegative(),
+});
+export type ClientTokenBreakdown = z.infer<typeof ClientTokenBreakdownSchema>;
+
 export const TrendPointSchema = z.object({
   date: z.string(),
   tokens: z.number().nonnegative(),
   trendTokens: z.number().nonnegative(),
+  tokensByClient: ClientTokenBreakdownSchema,
+  trendTokensByClient: ClientTokenBreakdownSchema,
   costMicrousd: z.number().int().nonnegative(),
 });
 export type TrendPoint = z.infer<typeof TrendPointSchema>;

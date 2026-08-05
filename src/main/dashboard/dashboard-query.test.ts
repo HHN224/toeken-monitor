@@ -15,6 +15,8 @@ describe('DashboardQuery', () => {
           date: '2026-08-05T00:01:00',
           tokens: 120,
           trendTokens: 120,
+          tokensByClient: { opencode: 0, pi: 0, 'claude-code': 0, codex: 120 },
+          trendTokensByClient: { opencode: 0, pi: 0, 'claude-code': 0, codex: 120 },
           costMicrousd: 30,
         },
       ],
@@ -29,6 +31,8 @@ describe('DashboardQuery', () => {
       date: `2026-08-05T00:${String(minute).padStart(2, '0')}:00`,
       tokens: minute === 15 ? 120 : 0,
       trendTokens: minute === 15 ? 120 : 0,
+      tokensByClient: { opencode: 0, pi: 0, 'claude-code': 0, codex: minute === 15 ? 120 : 0 },
+      trendTokensByClient: { opencode: 0, pi: 0, 'claude-code': 0, codex: minute === 15 ? 120 : 0 },
       costMicrousd: 0,
     }));
 
@@ -44,6 +48,9 @@ describe('DashboardQuery', () => {
     expect(farLeft.trendTokens).toBeGreaterThan(0);
     expect(nearLeft.trendTokens).toBeCloseTo(nearRight.trendTokens, 10);
     expect(result.reduce((sum, point) => sum + point.trendTokens, 0)).toBeCloseTo(120, 8);
+    expect(result.reduce((sum, point) => sum + point.trendTokensByClient.codex, 0)).toBeCloseTo(
+      120,
+    );
   });
 
   it('returns zeroed totals for a fresh empty database', () => {
@@ -90,15 +97,27 @@ describe('DashboardQuery', () => {
       },
     };
     repository.insert(sample, null);
+    repository.insert(
+      {
+        ...sample,
+        client: 'opencode',
+        sourceLocator: 'synthetic-opencode.jsonl',
+        sourceRecordId: 'record-opencode',
+        sourceSessionId: 'session-opencode',
+      },
+      null,
+    );
 
     const overview = new DashboardQuery(database).overview('today');
-    expect(overview.totals.events).toBe(1);
-    expect(overview.totals.normalizedTokens).toBe(120);
+    expect(overview.totals.events).toBe(2);
+    expect(overview.totals.normalizedTokens).toBe(240);
     expect(overview.totals.apiEquivalentCostMicrousd).toBe(0);
     expect(overview.totals.pricedEvents).toBe(0);
     expect(overview.trendGranularity).toBe('minute');
-    expect(overview.trend.some((point) => point.tokens === 120)).toBe(true);
+    expect(overview.trend.some((point) => point.tokens === 240)).toBe(true);
     expect(overview.trend.some((point) => point.trendTokens > 0)).toBe(true);
+    expect(overview.trend.some((point) => point.tokensByClient.codex === 120)).toBe(true);
+    expect(overview.trend.some((point) => point.tokensByClient.opencode === 120)).toBe(true);
     expect(overview.trend.every((point) => /T\d{2}:\d{2}:00$/.test(point.date))).toBe(true);
 
     const week = new DashboardQuery(database).overview('7d');

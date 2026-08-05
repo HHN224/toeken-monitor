@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 
-import { render, screen } from '@testing-library/react';
+import { fireEvent, render, screen } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { BootstrapState } from '../../shared/contracts';
@@ -46,6 +46,8 @@ const overview: DashboardOverview = {
       date: '2026-08-04T20:15:00',
       tokens: 125_000,
       trendTokens: 125_000,
+      tokensByClient: { opencode: 0, pi: 0, 'claude-code': 0, codex: 125_000 },
+      trendTokensByClient: { opencode: 0, pi: 0, 'claude-code': 0, codex: 125_000 },
       costMicrousd: 2_500_000,
     },
   ],
@@ -71,5 +73,10 @@ describe('App', () => {
     expect(screen.getByText("Today's token activity")).toBeInTheDocument();
     expect(screen.getAllByText('Codex')).not.toHaveLength(0);
     expect(window.usageMonitor.getOverview).toHaveBeenCalledWith('today');
+
+    const splitToggle = screen.getByRole('button', { name: 'By client' });
+    expect(splitToggle).toHaveAttribute('aria-pressed', 'false');
+    fireEvent.click(splitToggle);
+    expect(splitToggle).toHaveAttribute('aria-pressed', 'true');
   });
 });

@@ -24,14 +24,25 @@ import {
   YAxis,
 } from 'recharts';
 
-import type { AgentClientId, BootstrapState } from '../../shared/contracts';
-import type { DashboardOverview, RangePreset, TrendGranularity } from '../../shared/dashboard';
+import { agentClientIds, type AgentClientId, type BootstrapState } from '../../shared/contracts';
+import type {
+  DashboardOverview,
+  RangePreset,
+  TrendGranularity,
+  TrendPoint,
+} from '../../shared/dashboard';
 
 const clientLabels: Record<AgentClientId, string> = {
   opencode: 'OpenCode',
   pi: 'Pi Agent',
   'claude-code': 'Claude Code',
   codex: 'Codex',
+};
+const clientColors: Record<AgentClientId, string> = {
+  opencode: '#55d6ae',
+  pi: '#f2b86b',
+  'claude-code': '#c78cff',
+  codex: '#8ba5ff',
 };
 
 const ranges: Array<{ id: RangePreset; label: string }> = [
@@ -52,6 +63,7 @@ export function App(): React.JSX.Element {
   const [error, setError] = useState<string | null>(null);
   const [workingAction, setWorkingAction] = useState<'export' | 'delete' | null>(null);
   const [message, setMessage] = useState<string | null>(null);
+  const [splitTrend, setSplitTrend] = useState(false);
 
   useEffect(() => {
     let active = true;
@@ -152,6 +164,9 @@ export function App(): React.JSX.Element {
     : 0;
   const minuteTrend = overview?.trendGranularity === 'minute';
   const activeTrendBuckets = overview?.trend.filter((point) => point.tokens > 0).length ?? 0;
+  const visibleTrendClients = agentClientIds.filter((client) =>
+    overview?.byClient.some((row) => row.id === client && row.tokens > 0),
+  );
 
   return (
     <main className="app-shell">
@@ -264,12 +279,35 @@ export function App(): React.JSX.Element {
             eyebrow="Observed usage"
             title={minuteTrend ? "Today's token activity" : 'Token trend'}
           >
-            <span className="status-chip">
-              {minuteTrend
-                ? `Smoothed trend · ${activeTrendBuckets} active minutes`
-                : `${activeTrendBuckets} active days`}
-            </span>
+            <div className="trend-heading-actions">
+              <span className="status-chip">
+                {minuteTrend
+                  ? `Smoothed trend · ${activeTrendBuckets} active minutes`
+                  : `${activeTrendBuckets} active days`}
+              </span>
+              <button
+                aria-pressed={splitTrend}
+                className={splitTrend ? 'trend-toggle active' : 'trend-toggle'}
+                onClick={() => setSplitTrend((current) => !current)}
+                type="button"
+              >
+                <span aria-hidden="true" className="toggle-track">
+                  <span />
+                </span>
+                By client
+              </button>
+            </div>
           </PanelHeading>
+          {splitTrend && visibleTrendClients.length > 0 ? (
+            <div className="trend-legend">
+              {visibleTrendClients.map((client) => (
+                <span key={client}>
+                  <i style={{ backgroundColor: clientColors[client] }} />
+                  {clientLabels[client]}
+                </span>
+              ))}
+            </div>
+          ) : null}
           <div className="chart-wrap">
             {overview && overview.trend.length > 0 ? (
               <ResponsiveContainer height="100%" width="100%">
@@ -299,19 +337,42 @@ export function App(): React.JSX.Element {
                     width={48}
                   />
                   <Tooltip
-                    content={<ChartTooltip granularity={overview.trendGranularity} />}
+                    content={
+                      <ChartTooltip
+                        granularity={overview.trendGranularity}
+                        splitByClient={splitTrend}
+                      />
+                    }
                     cursor={{ stroke: '#566dba' }}
                   />
-                  <Area
-                    activeDot={{ r: 3, strokeWidth: 0 }}
-                    dataKey={minuteTrend ? 'trendTokens' : 'tokens'}
-                    dot={false}
-                    fill="url(#token-fill)"
-                    isAnimationActive={false}
-                    stroke="#8ba5ff"
-                    strokeWidth={2}
-                    type="monotone"
-                  />
+                  {splitTrend ? (
+                    visibleTrendClients.map((client) => (
+                      <Area
+                        activeDot={{ r: 3, strokeWidth: 0 }}
+                        dataKey={`${minuteTrend ? 'trendTokensByClient' : 'tokensByClient'}.${client}`}
+                        dot={false}
+                        fill="transparent"
+                        isAnimationActive={false}
+                        key={client}
+                        name={clientLabels[client]}
+                        stroke={clientColors[client]}
+                        strokeWidth={2}
+                        type="monotone"
+                      />
+                    ))
+                  ) : (
+                    <Area
+                      activeDot={{ r: 3, strokeWidth: 0 }}
+                      dataKey={minuteTrend ? 'trendTokens' : 'tokens'}
+                      dot={false}
+                      fill="url(#token-fill)"
+                      isAnimationActive={false}
+                      name="Total"
+                      stroke="#8ba5ff"
+                      strokeWidth={2}
+                      type="monotone"
+                    />
+                  )}
                 </AreaChart>
               </ResponsiveContainer>
             ) : (
@@ -525,10 +586,44 @@ function ChartTooltip({
   payload,
   label,
   granularity,
-}: Record<string, unknown> & { granularity: TrendGranularity }) {
+  splitByClient,
+}: Record<string, unknown> & { granularity: TrendGranularity; splitByClient: boolean }) {
   const points = payload as
-    Array<{ value: number; payload: { tokens: number; trendTokens: number } }> | undefined;
+    | Array<{
+        value: number;
+        name: string;
+        color: string;
+        dataKey: string;
+        payload: TrendPoint;
+      }>
+    | undefined;
   if (!active || !points?.[0]) return null;
+
+  if (splitByClient) {
+    return (
+      <div className="chart-tooltip">
+        <span>{formatTrendLabel(String(label), granularity, true)}</span>
+        <div className="chart-tooltip-series">
+          {points
+            .filter((point) => point.value > 0)
+            .map((point) => {
+              const client = point.dataKey.split('.').at(-1) as AgentClientId;
+              return (
+                <div className="chart-tooltip-row" key={client}>
+                  <i style={{ backgroundColor: point.color }} />
+                  <span>{point.name}</span>
+                  <strong>{formatTokens(point.value)}</strong>
+                  {granularity === 'minute' ? (
+                    <small>Actual: {formatTokens(point.payload.tokensByClient[client])}</small>
+                  ) : null}
+                </div>
+              );
+            })}
+        </div>
+      </div>
+    );
+  }
+
   const point = points[0];
   return (
     <div className="chart-tooltip">
