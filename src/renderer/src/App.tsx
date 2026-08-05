@@ -266,7 +266,7 @@ export function App(): React.JSX.Element {
           >
             <span className="status-chip">
               {minuteTrend
-                ? `1-minute · ${activeTrendBuckets} active minutes`
+                ? `Smoothed trend · ${activeTrendBuckets} active minutes`
                 : `${activeTrendBuckets} active days`}
             </span>
           </PanelHeading>
@@ -304,13 +304,13 @@ export function App(): React.JSX.Element {
                   />
                   <Area
                     activeDot={{ r: 3, strokeWidth: 0 }}
-                    dataKey="tokens"
+                    dataKey={minuteTrend ? 'trendTokens' : 'tokens'}
                     dot={false}
                     fill="url(#token-fill)"
                     isAnimationActive={false}
                     stroke="#8ba5ff"
                     strokeWidth={2}
-                    type={minuteTrend ? 'linear' : 'monotone'}
+                    type="monotone"
                   />
                 </AreaChart>
               </ResponsiveContainer>
@@ -526,12 +526,17 @@ function ChartTooltip({
   label,
   granularity,
 }: Record<string, unknown> & { granularity: TrendGranularity }) {
-  const points = payload as Array<{ value: number }> | undefined;
+  const points = payload as
+    Array<{ value: number; payload: { tokens: number; trendTokens: number } }> | undefined;
   if (!active || !points?.[0]) return null;
+  const point = points[0];
   return (
     <div className="chart-tooltip">
       <span>{formatTrendLabel(String(label), granularity, true)}</span>
-      <strong>{formatTokens(points[0].value)}</strong>
+      <strong>{formatTokens(point.value)}</strong>
+      {granularity === 'minute' ? (
+        <small>Actual minute: {formatTokens(point.payload.tokens)}</small>
+      ) : null}
     </div>
   );
 }

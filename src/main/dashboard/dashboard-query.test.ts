@@ -5,7 +5,7 @@ import { knownTokens, notApplicableTokens } from '../domain/token-normalization'
 import { IdentityHasher } from '../security/identity-hasher';
 import { openMonitorDatabase } from '../database/connection';
 import { UsageRepository } from '../database/usage-repository';
-import { DashboardQuery, fillMinuteTrend } from './dashboard-query';
+import { DashboardQuery, fillMinuteTrend, smoothMinuteTrend } from './dashboard-query';
 
 describe('DashboardQuery', () => {
   it('fills inactive minutes with zero-token points', () => {
@@ -14,6 +14,7 @@ describe('DashboardQuery', () => {
         {
           date: '2026-08-05T00:01:00',
           tokens: 120,
+          trendTokens: 120,
           costMicrousd: 30,
         },
       ],
@@ -21,6 +22,28 @@ describe('DashboardQuery', () => {
     );
 
     expect(result.map((point) => point.tokens)).toEqual([0, 120, 0, 0]);
+  });
+
+  it('smooths discrete calls into an area-preserving continuous trend', () => {
+    const points = Array.from({ length: 31 }, (_, minute) => ({
+      date: `2026-08-05T00:${String(minute).padStart(2, '0')}:00`,
+      tokens: minute === 15 ? 120 : 0,
+      trendTokens: minute === 15 ? 120 : 0,
+      costMicrousd: 0,
+    }));
+
+    const result = smoothMinuteTrend(points, 2);
+    const center = result[15]!;
+    const nearLeft = result[14]!;
+    const nearRight = result[16]!;
+    const farLeft = result[12]!;
+
+    expect(result.map((point) => point.tokens)).toEqual(points.map((point) => point.tokens));
+    expect(center.trendTokens).toBeGreaterThan(nearLeft.trendTokens);
+    expect(nearLeft.trendTokens).toBeGreaterThan(farLeft.trendTokens);
+    expect(farLeft.trendTokens).toBeGreaterThan(0);
+    expect(nearLeft.trendTokens).toBeCloseTo(nearRight.trendTokens, 10);
+    expect(result.reduce((sum, point) => sum + point.trendTokens, 0)).toBeCloseTo(120, 8);
   });
 
   it('returns zeroed totals for a fresh empty database', () => {
@@ -75,6 +98,7 @@ describe('DashboardQuery', () => {
     expect(overview.totals.pricedEvents).toBe(0);
     expect(overview.trendGranularity).toBe('minute');
     expect(overview.trend.some((point) => point.tokens === 120)).toBe(true);
+    expect(overview.trend.some((point) => point.trendTokens > 0)).toBe(true);
     expect(overview.trend.every((point) => /T\d{2}:\d{2}:00$/.test(point.date))).toBe(true);
 
     const week = new DashboardQuery(database).overview('7d');

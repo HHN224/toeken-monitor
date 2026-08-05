@@ -196,11 +196,12 @@ export class DashboardQuery {
         return {
           date: String(value.date),
           tokens: Number(value.tokens ?? 0),
+          trendTokens: Number(value.tokens ?? 0),
           costMicrousd: Number(value.cost_microusd ?? 0),
         };
       });
 
-    return granularity === 'minute' ? fillMinuteTrend(points) : points;
+    return granularity === 'minute' ? smoothMinuteTrend(fillMinuteTrend(points)) : points;
   }
 
   private recentSessions(filter: string, parameters: string[]) {
@@ -260,10 +261,42 @@ export function fillMinuteTrend(points: TrendPoint[], now = new Date()): TrendPo
 
   for (const cursor = new Date(start); cursor <= end; cursor.setMinutes(cursor.getMinutes() + 1)) {
     const date = localMinuteKey(cursor);
-    result.push(byMinute.get(date) ?? { date, tokens: 0, costMicrousd: 0 });
+    result.push(byMinute.get(date) ?? { date, tokens: 0, trendTokens: 0, costMicrousd: 0 });
   }
 
   return result;
+}
+
+/**
+ * Turns discrete per-minute calls into a readable continuous trend without changing the raw data.
+ * The final scale correction preserves the total area, including near midnight and the current minute.
+ */
+export function smoothMinuteTrend(points: TrendPoint[], sigmaMinutes = 4): TrendPoint[] {
+  if (points.length === 0) return [];
+  if (!Number.isFinite(sigmaMinutes) || sigmaMinutes <= 0) {
+    return points.map((point) => ({ ...point, trendTokens: point.tokens }));
+  }
+
+  const radius = Math.max(1, Math.ceil(sigmaMinutes * 3));
+  const kernel = Array.from({ length: radius * 2 + 1 }, (_, index) => {
+    const distance = index - radius;
+    return Math.exp(-(distance * distance) / (2 * sigmaMinutes * sigmaMinutes));
+  });
+  const kernelTotal = kernel.reduce((sum, weight) => sum + weight, 0);
+  const smoothed = points.map((_, pointIndex) =>
+    kernel.reduce((sum, weight, kernelIndex) => {
+      const sourceIndex = pointIndex + kernelIndex - radius;
+      return sum + (points[sourceIndex]?.tokens ?? 0) * (weight / kernelTotal);
+    }, 0),
+  );
+  const rawTotal = points.reduce((sum, point) => sum + point.tokens, 0);
+  const smoothedTotal = smoothed.reduce((sum, tokens) => sum + tokens, 0);
+  const areaCorrection = smoothedTotal > 0 ? rawTotal / smoothedTotal : 1;
+
+  return points.map((point, index) => ({
+    ...point,
+    trendTokens: (smoothed[index] ?? 0) * areaCorrection,
+  }));
 }
 
 function localMinuteKey(date: Date): string {

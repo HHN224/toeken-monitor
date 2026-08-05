@@ -41,7 +41,14 @@ const overview: DashboardOverview = {
   byProject: [],
   byModel: [],
   trendGranularity: 'minute',
-  trend: [{ date: '2026-08-04T20:15:00', tokens: 125_000, costMicrousd: 2_500_000 }],
+  trend: [
+    {
+      date: '2026-08-04T20:15:00',
+      tokens: 125_000,
+      trendTokens: 125_000,
+      costMicrousd: 2_500_000,
+    },
+  ],
   recentSessions: [],
 };
 

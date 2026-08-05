@@ -337,6 +337,10 @@ h3 {
   color: #f0f4fb;
   font-size: 13px;
 }
+.chart-tooltip small {
+  color: #718096;
+  font-size: 9px;
+}
 .token-stack {
   display: grid;
   gap: 8px;

@@ -38,6 +38,7 @@ export type NamedBreakdownRow = z.infer<typeof NamedBreakdownRowSchema>;
 export const TrendPointSchema = z.object({
   date: z.string(),
   tokens: z.number().nonnegative(),
+  trendTokens: z.number().nonnegative(),
   costMicrousd: z.number().int().nonnegative(),
 });
 export type TrendPoint = z.infer<typeof TrendPointSchema>;
