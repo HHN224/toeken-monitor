@@ -16,6 +16,34 @@ export const TokenBreakdownSchema = z.object({
 });
 export type TokenBreakdown = z.infer<typeof TokenBreakdownSchema>;
 
+export const ClientCacheEfficiencyRowSchema = z.object({
+  id: AgentClientIdSchema,
+  measuredEvents: z.number().int().nonnegative(),
+  cacheReadTokens: z.number().nonnegative(),
+  uncachedInputTokens: z.number().nonnegative(),
+});
+export type ClientCacheEfficiencyRow = z.infer<typeof ClientCacheEfficiencyRowSchema>;
+
+export const ModelCacheEfficiencyRowSchema = z.object({
+  id: z.string(),
+  client: AgentClientIdSchema,
+  name: z.string(),
+  provider: z.string().nullable(),
+  measuredEvents: z.number().int().nonnegative(),
+  cacheReadTokens: z.number().nonnegative(),
+  uncachedInputTokens: z.number().nonnegative(),
+});
+export type ModelCacheEfficiencyRow = z.infer<typeof ModelCacheEfficiencyRowSchema>;
+
+export const CacheEfficiencySchema = z.object({
+  measuredEvents: z.number().int().nonnegative(),
+  cacheReadTokens: z.number().nonnegative(),
+  uncachedInputTokens: z.number().nonnegative(),
+  byClient: z.array(ClientCacheEfficiencyRowSchema),
+  byModel: z.array(ModelCacheEfficiencyRowSchema),
+});
+export type CacheEfficiency = z.infer<typeof CacheEfficiencySchema>;
+
 export const ClientBreakdownRowSchema = z.object({
   id: AgentClientIdSchema,
   events: z.number().int().nonnegative(),
@@ -77,6 +105,7 @@ export const DashboardOverviewSchema = z.object({
     apiEquivalentCostMicrousd: z.number().int().nonnegative(),
   }),
   tokens: TokenBreakdownSchema,
+  cacheEfficiency: CacheEfficiencySchema,
   collectors: z.array(CollectorStatusSchema),
   byClient: z.array(ClientBreakdownRowSchema),
   byProject: z.array(NamedBreakdownRowSchema),

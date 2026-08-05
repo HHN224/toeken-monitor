@@ -91,6 +91,7 @@ export class DashboardQuery {
         cacheWrite: aggregate.cache_write ?? 0,
         output: aggregate.output ?? 0,
       },
+      cacheEfficiency: this.cacheEfficiency(filter, parameters),
       collectors,
       byClient: this.clientBreakdown(filter, parameters),
       byProject: this.namedBreakdown('project', filter, parameters),
@@ -126,6 +127,88 @@ export class DashboardQuery {
           pricedEvents: value.priced_events,
         };
       });
+  }
+
+  private cacheEfficiency(filter: string, parameters: string[]) {
+    const measuredFilter = filter
+      ? `${filter} AND usage_event.uncached_input_status = 'known'
+                   AND usage_event.cache_read_status = 'known'`
+      : `WHERE usage_event.uncached_input_status = 'known'
+           AND usage_event.cache_read_status = 'known'`;
+    const aggregate = this.database
+      .prepare(
+        `SELECT COUNT(*) AS measured_events,
+                SUM(COALESCE(usage_event.cache_read_tokens, 0)) AS cache_read_tokens,
+                SUM(COALESCE(usage_event.uncached_input_tokens, 0)) AS uncached_input_tokens
+           FROM usage_event
+           ${measuredFilter}`,
+      )
+      .get(...parameters) as Record<string, unknown>;
+    const byClient = this.database
+      .prepare(
+        `SELECT usage_event.client AS id,
+                COUNT(*) AS measured_events,
+                SUM(COALESCE(usage_event.cache_read_tokens, 0)) AS cache_read_tokens,
+                SUM(COALESCE(usage_event.uncached_input_tokens, 0)) AS uncached_input_tokens
+           FROM usage_event
+           ${measuredFilter}
+          GROUP BY usage_event.client
+         HAVING SUM(COALESCE(usage_event.cache_read_tokens, 0) +
+                           COALESCE(usage_event.uncached_input_tokens, 0)) > 0
+          ORDER BY cache_read_tokens + uncached_input_tokens DESC`,
+      )
+      .all(...parameters)
+      .map((row) => {
+        const value = row as Record<string, unknown>;
+        return {
+          id: value.id,
+          measuredEvents: Number(value.measured_events),
+          cacheReadTokens: Number(value.cache_read_tokens ?? 0),
+          uncachedInputTokens: Number(value.uncached_input_tokens ?? 0),
+        };
+      });
+    const byModel = this.database
+      .prepare(
+        `SELECT COALESCE(canonical_model.id, observed_model.id,
+                         'unknown:' || usage_event.client) AS id,
+                usage_event.client,
+                COALESCE(canonical_model.display_name, observed_model.model,
+                         'Unknown model') AS name,
+                COALESCE(canonical_model.provider, observed_model.provider) AS provider,
+                COUNT(*) AS measured_events,
+                SUM(COALESCE(usage_event.cache_read_tokens, 0)) AS cache_read_tokens,
+                SUM(COALESCE(usage_event.uncached_input_tokens, 0)) AS uncached_input_tokens
+           FROM usage_event
+           LEFT JOIN observed_model ON observed_model.id = usage_event.observed_model_id
+           LEFT JOIN canonical_model ON canonical_model.id = usage_event.canonical_model_id
+           ${measuredFilter}
+          GROUP BY 1, 2, 3, 4
+         HAVING SUM(COALESCE(usage_event.cache_read_tokens, 0) +
+                           COALESCE(usage_event.uncached_input_tokens, 0)) > 0
+          ORDER BY cache_read_tokens + uncached_input_tokens DESC
+          LIMIT 12`,
+      )
+      .all(...parameters)
+      .map((row) => {
+        const value = row as Record<string, unknown>;
+        return {
+          id: String(value.id),
+          client: value.client,
+          name: String(value.name),
+          provider: (value.provider as string | null) ?? null,
+          measuredEvents: Number(value.measured_events),
+          cacheReadTokens: Number(value.cache_read_tokens ?? 0),
+          uncachedInputTokens: Number(value.uncached_input_tokens ?? 0),
+        };
+      });
+
+    return {
+      measuredEvents: Number(aggregate.measured_events),
+      cacheReadTokens: Number(aggregate.cache_read_tokens ?? 0),
+      uncachedInputTokens: Number(aggregate.uncached_input_tokens ?? 0),
+      byClient,
+      byModel,
+    };
   }
 
   private namedBreakdown(kind: 'project' | 'model', filter: string, parameters: string[]) {

@@ -53,6 +53,7 @@ const ranges: Array<{ id: RangePreset; label: string }> = [
 ];
 
 type RankingMode = 'client' | 'project' | 'model';
+type CacheMode = 'client' | 'model';
 
 export function App(): React.JSX.Element {
   const [bootstrap, setBootstrap] = useState<BootstrapState | null>(null);
@@ -64,6 +65,7 @@ export function App(): React.JSX.Element {
   const [workingAction, setWorkingAction] = useState<'export' | 'delete' | null>(null);
   const [message, setMessage] = useState<string | null>(null);
   const [splitTrend, setSplitTrend] = useState(false);
+  const [cacheMode, setCacheMode] = useState<CacheMode>('client');
 
   useEffect(() => {
     let active = true;
@@ -105,6 +107,26 @@ export function App(): React.JSX.Element {
       detail: row.detail ?? `${formatInteger(row.events)} responses`,
     }));
   }, [overview, ranking]);
+
+  const cacheRows = useMemo(() => {
+    if (!overview) return [];
+    if (cacheMode === 'client') {
+      return overview.cacheEfficiency.byClient.map((row) => ({
+        key: row.id,
+        name: clientLabels[row.id],
+        detail: `${formatInteger(row.measuredEvents)} measured responses`,
+        cacheReadTokens: row.cacheReadTokens,
+        uncachedInputTokens: row.uncachedInputTokens,
+      }));
+    }
+    return overview.cacheEfficiency.byModel.map((row) => ({
+      key: `${row.client}:${row.id}`,
+      name: row.name,
+      detail: [clientLabels[row.client], row.provider].filter(Boolean).join(' · '),
+      cacheReadTokens: row.cacheReadTokens,
+      uncachedInputTokens: row.uncachedInputTokens,
+    }));
+  }, [cacheMode, overview]);
 
   async function refresh(): Promise<void> {
     setRefreshing(true);
@@ -167,6 +189,12 @@ export function App(): React.JSX.Element {
   const visibleTrendClients = agentClientIds.filter((client) =>
     overview?.byClient.some((row) => row.id === client && row.tokens > 0),
   );
+  const overallCacheRate = overview
+    ? cacheHitRatio(
+        overview.cacheEfficiency.cacheReadTokens,
+        overview.cacheEfficiency.uncachedInputTokens,
+      )
+    : null;
 
   return (
     <main className="app-shell">
@@ -381,22 +409,69 @@ export function App(): React.JSX.Element {
           </div>
         </article>
 
-        <article className="panel token-panel">
-          <PanelHeading eyebrow="Composition" title="Token categories" />
-          <div className="token-stack">
-            <TokenRow
-              color="#91a8ff"
-              label="Uncached input"
-              value={overview?.tokens.uncachedInput ?? 0}
+        <article className="panel cache-panel">
+          <PanelHeading eyebrow="Efficiency" title="Cache hit rate">
+            <div aria-label="Cache breakdown" className="mini-tabs" role="group">
+              {(['client', 'model'] as const).map((mode) => (
+                <button
+                  className={cacheMode === mode ? 'mini-tab active' : 'mini-tab'}
+                  key={mode}
+                  onClick={() => setCacheMode(mode)}
+                  type="button"
+                >
+                  {mode}
+                </button>
+              ))}
+            </div>
+          </PanelHeading>
+          {overview && overallCacheRate !== null ? (
+            <>
+              <div className="cache-summary">
+                <div>
+                  <strong>{formatCacheRate(overallCacheRate)}</strong>
+                  <span>of measured input reused</span>
+                </div>
+                <div className="cache-summary-copy">
+                  <strong>
+                    {formatTokens(overview.cacheEfficiency.cacheReadTokens)} cached ·{' '}
+                    {formatTokens(overview.cacheEfficiency.uncachedInputTokens)} fresh
+                  </strong>
+                  <span>
+                    Measured on {formatInteger(overview.cacheEfficiency.measuredEvents)} of{' '}
+                    {formatInteger(overview.totals.events)} responses
+                  </span>
+                </div>
+              </div>
+              <div className="cache-progress" aria-hidden="true">
+                <span style={{ width: `${overallCacheRate * 100}%` }} />
+              </div>
+              <div className="cache-list">
+                {cacheRows.slice(0, 6).map((row) => {
+                  const rate = cacheHitRatio(row.cacheReadTokens, row.uncachedInputTokens) ?? 0;
+                  return (
+                    <div className="cache-row" key={row.key}>
+                      <div className="cache-row-copy">
+                        <strong>{row.name}</strong>
+                        <span>{row.detail}</span>
+                      </div>
+                      <div className="cache-row-meter" aria-hidden="true">
+                        <span style={{ width: `${rate * 100}%` }} />
+                      </div>
+                      <div className="cache-row-value">
+                        <strong>{formatCacheRate(rate)}</strong>
+                        <span>{formatTokens(row.cacheReadTokens)} cached</span>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            </>
+          ) : (
+            <EmptyState
+              icon={<Database size={22} />}
+              text="No comparable cache data in this range."
             />
-            <TokenRow color="#69c8b3" label="Cache read" value={overview?.tokens.cacheRead ?? 0} />
-            <TokenRow
-              color="#d6a765"
-              label="Cache write"
-              value={overview?.tokens.cacheWrite ?? 0}
-            />
-            <TokenRow color="#bd8df2" label="Output" value={overview?.tokens.output ?? 0} />
-          </div>
+          )}
         </article>
 
         <article className="panel ranking-panel">
@@ -562,16 +637,6 @@ function PanelHeading({
   );
 }
 
-function TokenRow({ color, label, value }: { color: string; label: string; value: number }) {
-  return (
-    <div className="token-row">
-      <span className="token-swatch" style={{ backgroundColor: color }} />
-      <span>{label}</span>
-      <strong>{formatTokens(value)}</strong>
-    </div>
-  );
-}
-
 function EmptyState({ icon, text }: { icon: React.ReactNode; text: string }) {
   return (
     <div className="empty-state">
@@ -638,6 +703,17 @@ function ChartTooltip({
 
 function ratio(value: number, total: number): number {
   return total === 0 ? 0 : value / total;
+}
+
+function cacheHitRatio(cacheReadTokens: number, uncachedInputTokens: number): number | null {
+  const measuredInput = cacheReadTokens + uncachedInputTokens;
+  return measuredInput === 0 ? null : cacheReadTokens / measuredInput;
+}
+
+function formatCacheRate(value: number): string {
+  return new Intl.NumberFormat(undefined, { style: 'percent', maximumFractionDigits: 1 }).format(
+    value,
+  );
 }
 
 function formatPercent(value: number): string {

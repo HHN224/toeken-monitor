@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 
-import { fireEvent, render, screen } from '@testing-library/react';
+import { fireEvent, render, screen, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { BootstrapState } from '../../shared/contracts';
@@ -34,6 +34,30 @@ const overview: DashboardOverview = {
     apiEquivalentCostMicrousd: 2_500_000,
   },
   tokens: { uncachedInput: 20_000, cacheRead: 75_000, cacheWrite: 5_000, output: 25_000 },
+  cacheEfficiency: {
+    measuredEvents: 10,
+    cacheReadTokens: 75_000,
+    uncachedInputTokens: 20_000,
+    byClient: [
+      {
+        id: 'codex',
+        measuredEvents: 10,
+        cacheReadTokens: 75_000,
+        uncachedInputTokens: 20_000,
+      },
+    ],
+    byModel: [
+      {
+        id: 'gpt-5.6',
+        client: 'codex',
+        name: 'GPT-5.6',
+        provider: 'openai',
+        measuredEvents: 10,
+        cacheReadTokens: 75_000,
+        uncachedInputTokens: 20_000,
+      },
+    ],
+  },
   collectors: bootstrap.collectors,
   byClient: [
     { id: 'codex', events: 12, tokens: 125_000, costMicrousd: 2_500_000, pricedEvents: 10 },
@@ -78,5 +102,11 @@ describe('App', () => {
     expect(splitToggle).toHaveAttribute('aria-pressed', 'false');
     fireEvent.click(splitToggle);
     expect(splitToggle).toHaveAttribute('aria-pressed', 'true');
+
+    expect(screen.getByText('Cache hit rate')).toBeInTheDocument();
+    expect(screen.getAllByText('78.9%')).toHaveLength(2);
+    const cacheTabs = screen.getByRole('group', { name: 'Cache breakdown' });
+    fireEvent.click(within(cacheTabs).getByRole('button', { name: 'model' }));
+    expect(screen.getByText('GPT-5.6')).toBeInTheDocument();
   });
 });

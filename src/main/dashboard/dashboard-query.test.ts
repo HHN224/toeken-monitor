@@ -119,6 +119,16 @@ describe('DashboardQuery', () => {
     expect(overview.trend.some((point) => point.tokensByClient.codex === 120)).toBe(true);
     expect(overview.trend.some((point) => point.tokensByClient.opencode === 120)).toBe(true);
     expect(overview.trend.every((point) => /T\d{2}:\d{2}:00$/.test(point.date))).toBe(true);
+    expect(overview.cacheEfficiency.measuredEvents).toBe(2);
+    expect(overview.cacheEfficiency.cacheReadTokens).toBe(120);
+    expect(overview.cacheEfficiency.uncachedInputTokens).toBe(80);
+    expect(overview.cacheEfficiency.byClient).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ id: 'codex', cacheReadTokens: 60, uncachedInputTokens: 40 }),
+        expect.objectContaining({ id: 'opencode', cacheReadTokens: 60, uncachedInputTokens: 40 }),
+      ]),
+    );
+    expect(overview.cacheEfficiency.byModel).toHaveLength(2);
 
     const week = new DashboardQuery(database).overview('7d');
     expect(week.trendGranularity).toBe('day');
