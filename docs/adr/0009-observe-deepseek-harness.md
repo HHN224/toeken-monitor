@@ -1,0 +1,9 @@
+# Add DeepSeek Harness as an observed Agent Client
+
+DeepSeek Harness (DSH) persists each session as an append-only `session.jsonl.zstd` file: a concatenated stream of independently decodable, checksummed Zstandard frames whose plaintext is a JSONL event log. The first line is a `type: 'session'` header (session id, `cwd`); each later line is a session event, and one `assistant/message` event per completed model step carries the authoritative provider-reported `data.usage` (`inputTokens`, `outputTokens`, optional `cacheReadTokens`, `cacheWriteTokens`, `reasoningTokens`). DSH's convention is that `inputTokens` is already disjoint (cache reads subtracted out) and `outputTokens` is the full completion count that already includes reasoning tokens.
+
+The monitor adds `deepseek-harness` as a fifth Agent Client. It discovers `~/.dsh/sessions`, scans the `.jsonl.zstd` session logs, decompresses each frame boundary (as DSH itself does via `scanZstdFrames`), and parses one Usage Event per `assistant/message`. Ingestion is incremental by file size+mtime signature, and event de-duplication is by `sourceRecordId` (session id + `seq`), so re-reading a file that only grew never double-counts. Because DSH writes frames concatenated and may leave a torn final frame after a crash, the collector decodes only structurally complete frames.
+
+Observed provider/model names are preserved verbatim (for example `deepseek-official`/`deepseek-v4-pro`, `commandcode`/`deepseek/deepseek-v4-pro`, `opencode-go`/`deepseek-v4-flash`). A versioned price catalog maps them to their real DeepSeek rates; model matching accepts an exact id or a `provider/`-prefixed id regardless of the observed gateway name, so the same model is priced consistently across DSH entry points.
+
+The client enum embedded in the `collector_state` and `usage_event` `CHECK` constraints is extended by a schema migration that rebuilds both tables, preserving data and indexes.

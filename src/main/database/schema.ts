@@ -8,7 +8,7 @@ export const migrations: Migration[] = [
     version: 1,
     sql: `
       CREATE TABLE collector_state (
-        client TEXT PRIMARY KEY CHECK (client IN ('opencode', 'pi', 'claude-code', 'codex')),
+        client TEXT PRIMARY KEY CHECK (client IN ('opencode', 'pi', 'claude-code', 'codex', 'deepseek-harness')),
         availability TEXT NOT NULL CHECK (availability IN ('available', 'missing', 'unsupported', 'error')),
         source_location_hash TEXT,
         last_successful_sync_at TEXT,
@@ -83,7 +83,7 @@ export const migrations: Migration[] = [
       CREATE TABLE usage_event (
         id TEXT PRIMARY KEY,
         source_fingerprint TEXT NOT NULL UNIQUE,
-        client TEXT NOT NULL CHECK (client IN ('opencode', 'pi', 'claude-code', 'codex')),
+        client TEXT NOT NULL CHECK (client IN ('opencode', 'pi', 'claude-code', 'codex', 'deepseek-harness')),
         source_session_hash TEXT NOT NULL,
         occurred_at_utc TEXT NOT NULL,
         workspace_id TEXT REFERENCES workspace(id),
@@ -114,6 +114,73 @@ export const migrations: Migration[] = [
       CREATE INDEX usage_event_client_time_idx ON usage_event(client, occurred_at_utc);
       CREATE INDEX usage_event_workspace_time_idx ON usage_event(workspace_id, occurred_at_utc);
       CREATE INDEX usage_event_model_time_idx ON usage_event(canonical_model_id, occurred_at_utc);
+    `,
+  },
+  {
+    version: 2,
+    sql: `
+      -- Migrate deployed databases whose client CHECK constraints predate the
+      -- DeepSeek Harness collector. SQLite cannot ALTER a CHECK constraint, so
+      -- rebuild the two tables that carry the client enum, preserving their
+      -- indexes and data. New databases already create these tables with the
+      -- extended enum at migration 1, so this rebuild is a no-op for them only
+      -- in the sense that the table is already correct; it is still safe to run.
+      DROP INDEX IF EXISTS usage_event_client_time_idx;
+      DROP INDEX IF EXISTS usage_event_workspace_time_idx;
+      DROP INDEX IF EXISTS usage_event_model_time_idx;
+      DROP INDEX IF EXISTS usage_event_occurred_at_idx;
+
+      ALTER TABLE usage_event RENAME TO usage_event_old;
+      CREATE TABLE usage_event (
+        id TEXT PRIMARY KEY,
+        source_fingerprint TEXT NOT NULL UNIQUE,
+        client TEXT NOT NULL CHECK (client IN ('opencode', 'pi', 'claude-code', 'codex', 'deepseek-harness')),
+        source_session_hash TEXT NOT NULL,
+        occurred_at_utc TEXT NOT NULL,
+        workspace_id TEXT REFERENCES workspace(id),
+        observed_model_id TEXT REFERENCES observed_model(id),
+        canonical_model_id TEXT REFERENCES canonical_model(id),
+        uncached_input_tokens INTEGER CHECK (uncached_input_tokens >= 0),
+        uncached_input_status TEXT NOT NULL CHECK (uncached_input_status IN ('known', 'not_applicable', 'unknown')),
+        cache_read_tokens INTEGER CHECK (cache_read_tokens >= 0),
+        cache_read_status TEXT NOT NULL CHECK (cache_read_status IN ('known', 'not_applicable', 'unknown')),
+        cache_write_tokens INTEGER CHECK (cache_write_tokens >= 0),
+        cache_write_status TEXT NOT NULL CHECK (cache_write_status IN ('known', 'not_applicable', 'unknown')),
+        output_tokens INTEGER CHECK (output_tokens >= 0),
+        output_status TEXT NOT NULL CHECK (output_status IN ('known', 'not_applicable', 'unknown')),
+        reasoning_output_tokens INTEGER CHECK (reasoning_output_tokens >= 0),
+        reasoning_output_status TEXT NOT NULL CHECK (reasoning_output_status IN ('known', 'not_applicable', 'unknown')),
+        reported_total_tokens INTEGER CHECK (reported_total_tokens >= 0),
+        normalized_total_tokens INTEGER CHECK (normalized_total_tokens >= 0),
+        normalization_status TEXT NOT NULL CHECK (normalization_status IN ('complete', 'partial', 'discrepant', 'invalid')),
+        allowlisted_usage_json TEXT NOT NULL CHECK (json_valid(allowlisted_usage_json)),
+        api_equivalent_cost_microusd INTEGER,
+        price_entry_id TEXT REFERENCES price_entry(id),
+        price_status TEXT NOT NULL CHECK (price_status IN ('priced', 'unknown_model', 'unknown_price', 'partial_usage')),
+        source_presence TEXT NOT NULL DEFAULT 'present' CHECK (source_presence IN ('present', 'missing')),
+        inserted_at TEXT NOT NULL
+      ) STRICT;
+
+      INSERT INTO usage_event SELECT * FROM usage_event_old;
+      DROP TABLE usage_event_old;
+
+      CREATE INDEX usage_event_occurred_at_idx ON usage_event(occurred_at_utc);
+      CREATE INDEX usage_event_client_time_idx ON usage_event(client, occurred_at_utc);
+      CREATE INDEX usage_event_workspace_time_idx ON usage_event(workspace_id, occurred_at_utc);
+      CREATE INDEX usage_event_model_time_idx ON usage_event(canonical_model_id, occurred_at_utc);
+
+      -- Rebuild collector_state with the extended client enum.
+      ALTER TABLE collector_state RENAME TO collector_state_old;
+      CREATE TABLE collector_state (
+        client TEXT PRIMARY KEY CHECK (client IN ('opencode', 'pi', 'claude-code', 'codex', 'deepseek-harness')),
+        availability TEXT NOT NULL CHECK (availability IN ('available', 'missing', 'unsupported', 'error')),
+        source_location_hash TEXT,
+        last_successful_sync_at TEXT,
+        message TEXT,
+        updated_at TEXT NOT NULL
+      ) STRICT;
+      INSERT INTO collector_state SELECT * FROM collector_state_old;
+      DROP TABLE collector_state_old;
     `,
   },
 ];

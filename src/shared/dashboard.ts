@@ -68,6 +68,7 @@ export const ClientTokenBreakdownSchema = z.object({
   pi: z.number().nonnegative(),
   'claude-code': z.number().nonnegative(),
   codex: z.number().nonnegative(),
+  'deepseek-harness': z.number().nonnegative(),
 });
 export type ClientTokenBreakdown = z.infer<typeof ClientTokenBreakdownSchema>;
 

@@ -15,8 +15,8 @@ describe('DashboardQuery', () => {
           date: '2026-08-05T00:01:00',
           tokens: 120,
           trendTokens: 120,
-          tokensByClient: { opencode: 0, pi: 0, 'claude-code': 0, codex: 120 },
-          trendTokensByClient: { opencode: 0, pi: 0, 'claude-code': 0, codex: 120 },
+          tokensByClient: { opencode: 0, pi: 0, 'claude-code': 0, codex: 120, 'deepseek-harness': 0 },
+          trendTokensByClient: { opencode: 0, pi: 0, 'claude-code': 0, codex: 120, 'deepseek-harness': 0 },
           costMicrousd: 30,
         },
       ],
@@ -31,8 +31,8 @@ describe('DashboardQuery', () => {
       date: `2026-08-05T00:${String(minute).padStart(2, '0')}:00`,
       tokens: minute === 15 ? 120 : 0,
       trendTokens: minute === 15 ? 120 : 0,
-      tokensByClient: { opencode: 0, pi: 0, 'claude-code': 0, codex: minute === 15 ? 120 : 0 },
-      trendTokensByClient: { opencode: 0, pi: 0, 'claude-code': 0, codex: minute === 15 ? 120 : 0 },
+      tokensByClient: { opencode: 0, pi: 0, 'claude-code': 0, codex: minute === 15 ? 120 : 0, 'deepseek-harness': 0 },
+      trendTokensByClient: { opencode: 0, pi: 0, 'claude-code': 0, codex: minute === 15 ? 120 : 0, 'deepseek-harness': 0 },
       costMicrousd: 0,
     }));
 

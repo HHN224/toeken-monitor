@@ -4,7 +4,7 @@ Status: agreed on 2026-08-04
 
 ## 1. Outcome
 
-Build a Windows-first local desktop dashboard that explains one person's AI-agent Token usage across OpenCode, Pi Agent, Claude Code, and Codex. It imports existing local history, refreshes while open, and lets the user compare usage by time, Agent Client, Project, Workspace, model, and session.
+Build a Windows-first local desktop dashboard that explains one person's AI-agent Token usage across OpenCode, Pi Agent, Claude Code, Codex, and DeepSeek Harness. It imports existing local history, refreshes while open, and lets the user compare usage by time, Agent Client, Project, Workspace, model, and session.
 
 The application is retrospective. It does not enforce budgets, allocate team spend, or claim that estimated API pricing is the user's actual bill.
 
@@ -12,7 +12,7 @@ The application is retrospective. It does not enforce budgets, allocate team spe
 
 ### Included
 
-- Read local usage records from OpenCode, Pi Agent, Claude Code, and Codex.
+- Read local usage records from OpenCode, Pi Agent, Claude Code, Codex, and DeepSeek Harness.
 - Import all accessible history on first run and incrementally ingest changes afterward.
 - Normalize response-level usage into comparable Token categories.
 - Estimate event-time API-equivalent cost when an exact versioned price match exists.
@@ -39,6 +39,7 @@ The following stores exist on the target machine. Paths must be discovered from 
 | Pi Agent    | `~/.pi/agent/sessions`                | JSON records expose provider, model, input, output, reasoning, cache read/write, and cost fields                                                              | Map provider-specific semantics; do not assume every provider uses Pi's fields identically.                                         |
 | Claude Code | `~/.claude/projects` and session data | JSON records expose input/output plus cache creation and cache read, model, working directory, session ID, and timestamp                                      | Cache-creation sub-breakdowns must not be added twice to their parent total.                                                        |
 | Codex       | `~/.codex/sessions`                   | JSONL events expose `last_token_usage` and cumulative `total_token_usage`, including cached input and reasoning-output detail                                 | Convert the single-response or delta signal into events. Never sum cumulative snapshots.                                            |
+| DeepSeek Harness | `~/.dsh/sessions`                | `session.jsonl.zstd` logs (concatenated Zstandard frames of JSONL events); one `assistant/message` carries `data.usage` (`inputTokens`, `outputTokens`, optional cache read/write, reasoning) | Decompress per frame boundary; `inputTokens` is disjoint and `outputTokens` includes reasoning, so treat absent cache as known zero and reasoning as a detail. |
 
 Client formats are private implementation details that may change. Each collector therefore owns format detection, version handling, and redacted fixtures.
 
@@ -68,6 +69,7 @@ flowchart LR
     PI["Pi session records"] --> A
     CC["Claude Code session records"] --> A
     CX["Codex JSONL events"] --> A
+    DH["DeepSeek Harness JSONL.zstd logs"] --> A
     A --> N["Validation, de-duplication, normalization"]
     PC["Versioned model and price catalog"] --> N
     N --> DB["Monitor SQLite archive"]
@@ -141,6 +143,7 @@ Use a three-state category interpretation:
 - For Anthropic-style usage, base input, cache creation, and cache reads are separate categories and are summed exactly once.
 - Pi records are mapped according to their reported provider and format version.
 - Codex cumulative totals are reconciliation snapshots. Only a per-response value or a validated delta may form a Usage Event.
+- DeepSeek Harness `inputTokens` is already disjoint (cache reads subtracted out) and `outputTokens` already includes reasoning. Treat an absent cache field as a known zero and never add reasoning to output a second time. The session header supplies the working directory and session id; per-step usage comes from the `assistant/message` event.
 
 ## 7. Identity and attribution
 

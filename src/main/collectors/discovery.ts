@@ -34,6 +34,11 @@ export function discoverSources(homeDirectory: string): DiscoveredSource[] {
       kind: 'directory',
       location: join(homeDirectory, '.codex', 'sessions'),
     },
+    {
+      client: 'deepseek-harness',
+      kind: 'directory',
+      location: join(homeDirectory, '.dsh', 'sessions'),
+    },
   ];
 
   return candidates.map((candidate) => {

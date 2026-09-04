@@ -4,6 +4,10 @@ import type { AgentClientId, CollectorStatus } from '../../shared/contracts';
 import { ProjectResolver } from '../attribution/project-resolver';
 import { discoverSources } from '../collectors/discovery';
 import {
+  collectDshDelta,
+  type DshDirectoryCursor,
+} from '../collectors/dsh-delta';
+import {
   collectJsonDirectoryDelta,
   type JsonDirectoryCursor,
 } from '../collectors/json-directory-delta';
@@ -63,6 +67,13 @@ export class IngestionService {
         if (source.client === 'opencode') {
           const previous = this.cursors.read<OpenCodeCursor>(source.client, locationHash);
           const delta = collectOpenCodeDelta(source.location, previous);
+          samples = delta.samples;
+          issues = delta.issues.length;
+          insertedEvents += await this.persistSamples(samples);
+          this.cursors.write(source.client, locationHash, delta.cursor);
+        } else if (source.client === 'deepseek-harness') {
+          const previous = this.cursors.read<DshDirectoryCursor>(source.client, locationHash);
+          const delta = await collectDshDelta(source.location, previous, this.hasher);
           samples = delta.samples;
           issues = delta.issues.length;
           insertedEvents += await this.persistSamples(samples);

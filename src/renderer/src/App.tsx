@@ -37,12 +37,14 @@ const clientLabels: Record<AgentClientId, string> = {
   pi: 'Pi Agent',
   'claude-code': 'Claude Code',
   codex: 'Codex',
+  'deepseek-harness': 'DeepSeek Harness',
 };
 const clientColors: Record<AgentClientId, string> = {
   opencode: '#55d6ae',
   pi: '#f2b86b',
   'claude-code': '#c78cff',
   codex: '#8ba5ff',
+  'deepseek-harness': '#4dabf7',
 };
 
 const ranges: Array<{ id: RangePreset; label: string }> = [
@@ -521,7 +523,7 @@ export function App(): React.JSX.Element {
           <PanelHeading eyebrow="Local sources" title="Collector health">
             <span className="status-chip">
               {overview?.collectors.filter((item) => item.availability === 'available').length ?? 0}
-              /4 ready
+              /{agentClientIds.length} ready
             </span>
           </PanelHeading>
           <div className="collector-list">
