@@ -82,9 +82,14 @@ export function App(): React.JSX.Element {
       });
 
     const interval = window.setInterval(() => {
-      void window.usageMonitor.getOverview(range).then((next) => {
-        if (active) setOverview(next);
-      });
+      void window.usageMonitor.getOverview(range).then(
+        (next) => {
+          if (active) setOverview(next);
+        },
+        (cause: unknown) => {
+          if (active) setError(errorMessage(cause));
+        },
+      );
     }, 30_000);
 
     return () => {
@@ -771,10 +776,13 @@ function formatDateTime(value: string): string {
 
 function syncLabel(value: string | null): string {
   if (!value) return 'not synchronized yet';
-  const seconds = Math.max(0, Math.round((Date.now() - Date.parse(value)) / 1000));
+  const parsed = Date.parse(value);
+  if (Number.isNaN(parsed)) return 'not synchronized yet';
+  const seconds = Math.max(0, Math.round((Date.now() - parsed) / 1000));
   if (seconds < 60) return 'just now';
   if (seconds < 3600) return `${Math.floor(seconds / 60)}m ago`;
-  return `${Math.floor(seconds / 3600)}h ago`;
+  if (seconds < 86_400) return `${Math.floor(seconds / 3600)}h ago`;
+  return `${Math.floor(seconds / 86_400)}d ago`;
 }
 
 function errorMessage(cause: unknown): string {

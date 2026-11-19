@@ -38,13 +38,16 @@ export async function collectJsonDirectoryDelta(
     try {
       const fileStats = await stat(file);
       const signature = `${fileStats.size}:${Math.trunc(fileStats.mtimeMs)}`;
-      nextFiles[fileKey] = signature;
-      if (previous?.files[fileKey] === signature) continue;
+      if (previous?.files[fileKey] === signature) {
+        nextFiles[fileKey] = signature;
+        continue;
+      }
 
       const text = await readFile(file, 'utf8');
       const result = parseClientFile(client, text, file);
       samples.push(...result.samples);
       issues.push(...result.issues);
+      nextFiles[fileKey] = signature;
       scannedFiles += 1;
     } catch {
       const oldSignature = previous?.files[fileKey];

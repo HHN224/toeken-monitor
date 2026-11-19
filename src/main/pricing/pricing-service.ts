@@ -174,10 +174,11 @@ function canonicalModelId(entry: CatalogEntry): string {
 /**
  * Match an observed (provider, model) pair against a catalog entry. The model
  * id is treated as the authoritative identity: an exact id match, or an id that
- * carries the catalog provider path prefix and ends with the catalog model
- * (e.g. `deepseek/deepseek-v4-pro` reported by a DSH gateway such as
- * `commandcode`), is accepted regardless of the gateway label. A non-matching
- * model id is rejected. This keeps pricing robust across DSH entry points
+ * carries the catalog provider path prefix and ends on the catalog model as its
+ * own path segment (e.g. `deepseek/deepseek-v4-pro` reported by a DSH gateway
+ * such as `commandcode`), is accepted regardless of the gateway label. A longer
+ * id that merely contains the catalog model as a suffix is rejected. This keeps
+ * pricing robust across DSH entry points
  * (`deepseek-official`, `commandcode`, `opencode-go`) that all report the same
  * authentic DeepSeek models under different provider labels.
  */
@@ -188,9 +189,10 @@ function observedModelMatches(
 ): boolean {
   if (!observedModel) return false;
   if (observedModel === entry.model) return true;
-  return (
-    observedModel.startsWith(`${entry.provider}/`) && observedModel.endsWith(entry.model)
-  );
+  const prefix = `${entry.provider}/`;
+  if (!observedModel.startsWith(prefix)) return false;
+  const modelPath = observedModel.slice(prefix.length);
+  return modelPath === entry.model || modelPath.endsWith(`/${entry.model}`);
 }
 
 function calculateCost(row: PriceableEventRow, entry: CatalogEntry): number | null {

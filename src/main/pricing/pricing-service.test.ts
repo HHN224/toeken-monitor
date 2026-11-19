@@ -191,4 +191,47 @@ describe('PricingService', () => {
     expect(row.api_equivalent_cost_microusd).toBe(35_200);
     database.close();
   });
+
+  it('does not price a model id that only shares a catalog model suffix', () => {
+    const database = openMonitorDatabase(':memory:');
+    const usage = new UsageRepository(database, new IdentityHasher(Buffer.alloc(32, 4)));
+    usage.insert(
+      {
+        client: 'deepseek-harness',
+        sourceLocator: 'synthetic.jsonl.zstd',
+        sourceRecordId: 'record-lookalike',
+        sourceSessionId: 'session-lookalike',
+        occurredAtUtc: '2026-08-20T10:00:00.000Z',
+        workspacePath: null,
+        observedProvider: 'deepseek',
+        observedModel: 'deepseek/not-deepseek-v4-pro',
+        tokenObservation: {
+          input: knownTokens(100),
+          inputIncludesCacheRead: false,
+          cacheRead: knownTokens(0),
+          cacheWrite: notApplicableTokens(),
+          output: knownTokens(20),
+          outputIncludesReasoning: true,
+          reasoning: knownTokens(0),
+          reportedTotal: 120,
+        },
+        allowlistedUsage: {
+          input: 100,
+          cacheRead: 0,
+          cacheWrite: null,
+          output: 20,
+          reasoning: 0,
+          reportedTotal: 120,
+          reportedCost: null,
+        },
+      },
+      null,
+    );
+
+    new PricingService(database).applyCatalog();
+    expect(database.prepare('SELECT price_status FROM usage_event').get()).toEqual({
+      price_status: 'unknown_model',
+    });
+    database.close();
+  });
 });

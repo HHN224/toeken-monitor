@@ -47,14 +47,17 @@ export async function collectDshDelta(
     const fileKey = hasher.hash('source-file', 'deepseek-harness', relativePath);
     try {
       const signature = await signatureOf(file);
-      nextFiles[fileKey] = signature;
-      if (previous?.files[fileKey] === signature) continue;
+      if (previous?.files[fileKey] === signature) {
+        nextFiles[fileKey] = signature;
+        continue;
+      }
 
       const buffer = await readFile(file);
       const text = decompressSessionLog(buffer);
       const result = parseDshSession(text, file);
       samples.push(...result.samples);
       issues.push(...result.issues);
+      nextFiles[fileKey] = signature;
       scannedFiles += 1;
     } catch {
       const oldSignature = previous?.files[fileKey];
