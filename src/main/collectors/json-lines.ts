@@ -11,7 +11,8 @@ export interface JsonLinesResult {
 }
 
 export function parseJsonLines(text: string, sourceLocator: string): JsonLinesResult {
-  const lines = text.split(/\r?\n/);
+  const normalized = text.charCodeAt(0) === 0xfeff ? text.slice(1) : text;
+  const lines = normalized.split(/\r?\n/);
   const records: ParsedJsonLine[] = [];
   const issues: CollectorIssue[] = [];
 

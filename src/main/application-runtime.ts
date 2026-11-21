@@ -47,6 +47,7 @@ export class ApplicationRuntime {
 
   public start(): void {
     void this.refresh();
+    if (this.timer) clearInterval(this.timer);
     this.timer = setInterval(() => void this.refresh(), 30_000);
   }
 

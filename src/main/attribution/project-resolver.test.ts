@@ -12,4 +12,9 @@ describe('sanitizeGitRemote', () => {
   it('normalizes SCP-style remotes without retaining the username', () => {
     expect(sanitizeGitRemote('git@example.com:org/repo.git')).toBe('example.com/org/repo');
   });
+
+  it('lowercases an SCP host so it matches the HTTPS identity', () => {
+    expect(sanitizeGitRemote('git@GitHub.com:Org/Repo.git')).toBe('github.com/Org/Repo');
+    expect(sanitizeGitRemote('https://GitHub.com/Org/Repo.git')).toBe('github.com/Org/Repo');
+  });
 });

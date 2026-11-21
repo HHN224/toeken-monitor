@@ -3,10 +3,7 @@ import type { DatabaseSync } from 'node:sqlite';
 import type { AgentClientId, CollectorStatus } from '../../shared/contracts';
 import { ProjectResolver } from '../attribution/project-resolver';
 import { discoverSources } from '../collectors/discovery';
-import {
-  collectDshDelta,
-  type DshDirectoryCursor,
-} from '../collectors/dsh-delta';
+import { collectDshDelta, type DshDirectoryCursor } from '../collectors/dsh-delta';
 import {
   collectJsonDirectoryDelta,
   type JsonDirectoryCursor,
@@ -118,13 +115,18 @@ export class IngestionService {
   }
 
   private async persistSamples(samples: SourceUsageSample[]): Promise<number> {
+    const resolved = [];
+    for (const sample of samples) {
+      const attribution = sample.workspacePath
+        ? await this.projects.resolve(sample.workspacePath)
+        : null;
+      resolved.push({ sample, attribution });
+    }
+
     let inserted = 0;
     this.database.exec('BEGIN IMMEDIATE;');
     try {
-      for (const sample of samples) {
-        const attribution = sample.workspacePath
-          ? await this.projects.resolve(sample.workspacePath)
-          : null;
+      for (const { sample, attribution } of resolved) {
         if (this.usage.insert(sample, attribution)) inserted += 1;
       }
       this.database.exec('COMMIT;');

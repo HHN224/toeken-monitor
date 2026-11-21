@@ -20,7 +20,7 @@ export function parsePiSession(text: string, sourceLocator: string): CollectorPa
 
     if (record.type === 'session') {
       sessionId = stringValue(record.id) ?? sessionId;
-      workspacePath = stringValue(record.cwd);
+      workspacePath = stringValue(record.cwd) ?? workspacePath;
       continue;
     }
 

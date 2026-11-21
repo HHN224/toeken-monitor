@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
+import type { WorkspaceAttribution } from '../attribution/project-resolver';
 import type { SourceUsageSample } from '../domain/source-usage';
 import { knownTokens, notApplicableTokens } from '../domain/token-normalization';
 import { IdentityHasher } from '../security/identity-hasher';
@@ -15,8 +16,20 @@ describe('DashboardQuery', () => {
           date: '2026-08-05T00:01:00',
           tokens: 120,
           trendTokens: 120,
-          tokensByClient: { opencode: 0, pi: 0, 'claude-code': 0, codex: 120, 'deepseek-harness': 0 },
-          trendTokensByClient: { opencode: 0, pi: 0, 'claude-code': 0, codex: 120, 'deepseek-harness': 0 },
+          tokensByClient: {
+            opencode: 0,
+            pi: 0,
+            'claude-code': 0,
+            codex: 120,
+            'deepseek-harness': 0,
+          },
+          trendTokensByClient: {
+            opencode: 0,
+            pi: 0,
+            'claude-code': 0,
+            codex: 120,
+            'deepseek-harness': 0,
+          },
           costMicrousd: 30,
         },
       ],
@@ -31,8 +44,20 @@ describe('DashboardQuery', () => {
       date: `2026-08-05T00:${String(minute).padStart(2, '0')}:00`,
       tokens: minute === 15 ? 120 : 0,
       trendTokens: minute === 15 ? 120 : 0,
-      tokensByClient: { opencode: 0, pi: 0, 'claude-code': 0, codex: minute === 15 ? 120 : 0, 'deepseek-harness': 0 },
-      trendTokensByClient: { opencode: 0, pi: 0, 'claude-code': 0, codex: minute === 15 ? 120 : 0, 'deepseek-harness': 0 },
+      tokensByClient: {
+        opencode: 0,
+        pi: 0,
+        'claude-code': 0,
+        codex: minute === 15 ? 120 : 0,
+        'deepseek-harness': 0,
+      },
+      trendTokensByClient: {
+        opencode: 0,
+        pi: 0,
+        'claude-code': 0,
+        codex: minute === 15 ? 120 : 0,
+        'deepseek-harness': 0,
+      },
       costMicrousd: 0,
     }));
 
@@ -133,6 +158,73 @@ describe('DashboardQuery', () => {
     const week = new DashboardQuery(database).overview('7d');
     expect(week.trendGranularity).toBe('day');
     expect(week.trend.every((point) => /^\d{4}-\d{2}-\d{2}$/.test(point.date))).toBe(true);
+    database.close();
+  });
+
+  it('labels a session with the latest project and model', () => {
+    const database = openMonitorDatabase(':memory:');
+    const repository = new UsageRepository(database, new IdentityHasher(Buffer.alloc(32, 2)));
+    const base: SourceUsageSample = {
+      client: 'codex',
+      sourceLocator: 'synthetic.jsonl',
+      sourceRecordId: 'early',
+      sourceSessionId: 'session',
+      occurredAtUtc: '2026-08-01T00:00:00.000Z',
+      workspacePath: null,
+      observedProvider: 'openai',
+      observedModel: 'zebra',
+      tokenObservation: {
+        input: knownTokens(100),
+        inputIncludesCacheRead: true,
+        cacheRead: knownTokens(60),
+        cacheWrite: notApplicableTokens(),
+        output: knownTokens(20),
+        outputIncludesReasoning: true,
+        reasoning: knownTokens(10),
+        reportedTotal: 120,
+      },
+      allowlistedUsage: {
+        input: 100,
+        cacheRead: 60,
+        cacheWrite: null,
+        output: 20,
+        reasoning: 10,
+        reportedTotal: 120,
+        reportedCost: null,
+      },
+    };
+    const earlyProject: WorkspaceAttribution = {
+      projectId: 'project-early',
+      projectIdentityHash: 'project-early-hash',
+      projectName: 'Zebra',
+      projectIdentityKind: 'directory',
+      workspaceId: 'workspace-early',
+      workspacePathHash: 'workspace-early-hash',
+      workspaceDisplayPath: 'D:/zebra',
+    };
+    const lateProject: WorkspaceAttribution = {
+      projectId: 'project-late',
+      projectIdentityHash: 'project-late-hash',
+      projectName: 'Alpha',
+      projectIdentityKind: 'directory',
+      workspaceId: 'workspace-late',
+      workspacePathHash: 'workspace-late-hash',
+      workspaceDisplayPath: 'D:/alpha',
+    };
+
+    repository.insert(base, earlyProject);
+    repository.insert(
+      {
+        ...base,
+        sourceRecordId: 'late',
+        occurredAtUtc: '2026-08-01T01:00:00.000Z',
+        observedModel: 'alpha',
+      },
+      lateProject,
+    );
+
+    const session = new DashboardQuery(database).overview('all').recentSessions[0];
+    expect(session).toMatchObject({ project: 'Alpha', model: 'alpha', events: 2, tokens: 240 });
     database.close();
   });
 });

@@ -113,6 +113,86 @@ describe('client collectors', () => {
     expect(result.samples[0]?.observedModel).toBe('gpt-test');
   });
 
+  it('keeps a Codex workspace when a later session header omits it', () => {
+    const text = [
+      JSON.stringify({
+        type: 'session_meta',
+        timestamp: '2026-08-01T00:00:00Z',
+        payload: { id: 'codex-session', cwd: 'D:/project', model_provider: 'openai' },
+      }),
+      JSON.stringify({
+        type: 'session_meta',
+        timestamp: '2026-08-01T00:00:05Z',
+        payload: { id: 'codex-session' },
+      }),
+      JSON.stringify({
+        type: 'event_msg',
+        timestamp: '2026-08-01T00:01:00Z',
+        payload: {
+          type: 'token_count',
+          info: {
+            last_token_usage: {
+              input_tokens: 10,
+              cached_input_tokens: 0,
+              output_tokens: 2,
+              total_tokens: 12,
+            },
+          },
+        },
+      }),
+    ].join('\n');
+
+    const result = parseCodexSession(text, 'codex.jsonl');
+    expect(result.samples).toHaveLength(1);
+    expect(result.samples[0]?.workspacePath).toBe('D:/project');
+    expect(result.samples[0]?.observedProvider).toBe('openai');
+  });
+
+  it('keeps a Pi workspace when a later session header omits it', () => {
+    const text = [
+      JSON.stringify({
+        type: 'session',
+        id: 'pi-session',
+        timestamp: '2026-08-01T00:00:00Z',
+        cwd: 'D:/project',
+      }),
+      JSON.stringify({ type: 'session', id: 'pi-session', timestamp: '2026-08-01T00:00:05Z' }),
+      JSON.stringify({
+        type: 'message',
+        id: 'pi-message',
+        timestamp: '2026-08-01T00:01:00Z',
+        message: {
+          role: 'assistant',
+          provider: 'anthropic',
+          model: 'claude-test',
+          usage: { input: 10, output: 20, cacheRead: 0, cacheWrite: 0, totalTokens: 30 },
+        },
+      }),
+    ].join('\n');
+
+    const result = parsePiSession(text, 'pi.jsonl');
+    expect(result.samples[0]?.workspacePath).toBe('D:/project');
+  });
+
+  it('parses a Claude session whose first line has a UTF-8 BOM', () => {
+    const text = `\uFEFF${JSON.stringify({
+      type: 'assistant',
+      uuid: 'claude-message',
+      sessionId: 'claude-session',
+      timestamp: '2026-08-01T00:01:00Z',
+      cwd: 'D:/project',
+      message: {
+        role: 'assistant',
+        model: 'claude-test',
+        usage: { input_tokens: 10, output_tokens: 20 },
+      },
+    })}`;
+
+    const result = parseClaudeSession(text, 'claude.jsonl');
+    expect(result.issues).toHaveLength(0);
+    expect(result.samples).toHaveLength(1);
+  });
+
   it('parses OpenCode response usage with separate reasoning output', () => {
     const sample = parseOpenCodeMessageRow(
       {

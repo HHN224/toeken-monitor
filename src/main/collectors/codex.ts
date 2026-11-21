@@ -23,8 +23,8 @@ export function parseCodexSession(text: string, sourceLocator: string): Collecto
 
     if (record.type === 'session_meta') {
       sessionId = stringValue(payload.id) ?? sessionId;
-      workspacePath = stringValue(payload.cwd);
-      provider = stringValue(payload.model_provider);
+      workspacePath = stringValue(payload.cwd) ?? workspacePath;
+      provider = stringValue(payload.model_provider) ?? provider;
       continue;
     }
 

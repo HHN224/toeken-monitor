@@ -316,20 +316,32 @@ export class DashboardQuery {
   private recentSessions(filter: string, parameters: string[]) {
     return this.database
       .prepare(
-        `SELECT usage_event.source_session_hash AS id,
-                usage_event.client,
-                MAX(project.name) AS project,
-                MAX(COALESCE(canonical_model.display_name, observed_model.model)) AS model,
-                MAX(usage_event.occurred_at_utc) AS last_event_at,
-                COUNT(*) AS events,
-                SUM(COALESCE(usage_event.normalized_total_tokens, 0)) AS tokens
-           FROM usage_event
-           LEFT JOIN workspace ON workspace.id = usage_event.workspace_id
-           LEFT JOIN project ON project.id = workspace.project_id
-           LEFT JOIN observed_model ON observed_model.id = usage_event.observed_model_id
-           LEFT JOIN canonical_model ON canonical_model.id = usage_event.canonical_model_id
-           ${filter}
-          GROUP BY usage_event.source_session_hash, usage_event.client
+        `WITH ranked AS (
+           SELECT usage_event.source_session_hash AS id,
+                  usage_event.client AS client,
+                  project.name AS project,
+                  COALESCE(canonical_model.display_name, observed_model.model) AS model,
+                  usage_event.occurred_at_utc AS last_event_at,
+                  COUNT(*) OVER (
+                    PARTITION BY usage_event.source_session_hash, usage_event.client
+                  ) AS events,
+                  SUM(COALESCE(usage_event.normalized_total_tokens, 0)) OVER (
+                    PARTITION BY usage_event.source_session_hash, usage_event.client
+                  ) AS tokens,
+                  ROW_NUMBER() OVER (
+                    PARTITION BY usage_event.source_session_hash, usage_event.client
+                    ORDER BY usage_event.occurred_at_utc DESC, usage_event.id DESC
+                  ) AS rn
+             FROM usage_event
+             LEFT JOIN workspace ON workspace.id = usage_event.workspace_id
+             LEFT JOIN project ON project.id = workspace.project_id
+             LEFT JOIN observed_model ON observed_model.id = usage_event.observed_model_id
+             LEFT JOIN canonical_model ON canonical_model.id = usage_event.canonical_model_id
+             ${filter}
+         )
+         SELECT id, client, project, model, last_event_at, events, tokens
+           FROM ranked
+          WHERE rn = 1
           ORDER BY last_event_at DESC
           LIMIT 10`,
       )

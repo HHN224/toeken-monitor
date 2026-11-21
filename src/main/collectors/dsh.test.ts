@@ -35,7 +35,7 @@ function makeSessionLog(): string {
         },
       },
     }),
-    ''
+    '',
   ].join('\n');
 }
 
@@ -66,7 +66,10 @@ describe('deepseek-harness collector', () => {
 
   it('parses usage into an allowlisted sample with disjoint input', () => {
     const text = makeSessionLog();
-    const result = parseDshSession(decompressSessionLog(frame(Buffer.from(text, 'utf8'))), 's.zstd');
+    const result = parseDshSession(
+      decompressSessionLog(frame(Buffer.from(text, 'utf8'))),
+      's.zstd',
+    );
     expect(result.issues).toHaveLength(0);
     expect(result.samples).toHaveLength(1);
     const sample = result.samples[0]!;
@@ -111,7 +114,10 @@ describe('deepseek-harness collector', () => {
       }),
       '',
     ].join('\n');
-    const result = parseDshSession(decompressSessionLog(frame(Buffer.from(text, 'utf8'))), 's.zstd');
+    const result = parseDshSession(
+      decompressSessionLog(frame(Buffer.from(text, 'utf8'))),
+      's.zstd',
+    );
     expect(result.issues).toHaveLength(0);
     expect(result.samples).toHaveLength(1);
   });
@@ -125,7 +131,10 @@ describe('deepseek-harness collector', () => {
       cwd: 'C:\\x',
       delegationDepth: 0,
     });
-    const result = parseDshSession(decompressSessionLog(frame(Buffer.from(text, 'utf8'))), 's.zstd');
+    const result = parseDshSession(
+      decompressSessionLog(frame(Buffer.from(text, 'utf8'))),
+      's.zstd',
+    );
     expect(result.samples).toHaveLength(0);
     expect(result.issues).toHaveLength(0);
   });
@@ -146,5 +155,15 @@ describe('deepseek-harness collector', () => {
     }
     // The reader must not throw; a torn frame may yield partial or empty content.
     expect(typeof decoded).toBe('string');
+  });
+
+  it('does not treat a reserved Zstandard block as a complete frame', () => {
+    const valid = frame(Buffer.from('ok', 'utf8'));
+    const reserved = Buffer.from([0x28, 0xb5, 0x2f, 0xfd, 0x20, 0x00, 0x07, 0x00, 0x00]);
+
+    expect(scanZstdFrames(reserved)).toEqual([]);
+    expect(scanZstdFrames(Buffer.concat([valid, reserved]))).toEqual([
+      { start: 0, end: valid.length },
+    ]);
   });
 });

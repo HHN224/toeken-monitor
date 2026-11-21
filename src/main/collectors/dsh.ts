@@ -51,8 +51,7 @@ export function scanZstdFrames(buffer: Buffer): FrameRange[] {
     const checksum = (descriptor & 4) !== 0;
     const dictionaryFlag = descriptor & 3;
     const dictionaryBytes = dictionaryFlag === 3 ? 4 : dictionaryFlag;
-    const contentSizeBytes =
-      contentSizeFlag === 0 ? (singleSegment ? 1 : 0) : 1 << contentSizeFlag;
+    const contentSizeBytes = contentSizeFlag === 0 ? (singleSegment ? 1 : 0) : 1 << contentSizeFlag;
     const remainingHeaderBytes = (singleSegment ? 0 : 1) + dictionaryBytes + contentSizeBytes;
     if (buffer.length - offset < remainingHeaderBytes) break;
     offset += remainingHeaderBytes;
@@ -64,7 +63,7 @@ export function scanZstdFrames(buffer: Buffer): FrameRange[] {
       const lastBlock = (blockHeader & 1) !== 0;
       const blockType = (blockHeader >>> 1) & 3;
       const blockSize = blockHeader >>> 3;
-      if (blockType === 3) break;
+      if (blockType === 3) return frames;
       const payloadBytes = blockType === 1 ? 1 : blockSize;
       if (buffer.length - offset < payloadBytes) return frames;
       offset += payloadBytes;

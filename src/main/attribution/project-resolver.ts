@@ -29,6 +29,9 @@ export class ProjectResolver {
 
     const resolution = this.resolveUncached(displayPath);
     this.cache.set(cacheKey, resolution);
+    void resolution.catch(() => {
+      if (this.cache.get(cacheKey) === resolution) this.cache.delete(cacheKey);
+    });
     return resolution;
   }
 
@@ -96,7 +99,13 @@ export function sanitizeGitRemote(remote: string): string {
     url.password = '';
     return `${url.hostname.toLocaleLowerCase('en-US')}${url.pathname}`.replace(/\/$/, '');
   } catch {
-    return trimmed.replace(/^[^@/\\]+@/, '').replace(':', '/');
+    const scp = trimmed
+      .replace(/^[^@/\\]+@/, '')
+      .replace(':', '/')
+      .replace(/\/$/, '');
+    const slash = scp.indexOf('/');
+    if (slash === -1) return scp.toLocaleLowerCase('en-US');
+    return `${scp.slice(0, slash).toLocaleLowerCase('en-US')}${scp.slice(slash)}`;
   }
 }
 
