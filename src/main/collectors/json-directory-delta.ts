@@ -1,12 +1,19 @@
 import { readFile, readdir, stat } from 'node:fs/promises';
-import { extname, join, relative } from 'node:path';
+import { extname, join, relative, sep } from 'node:path';
 
 import type { AgentClientId } from '../../shared/contracts';
 import type { CollectorIssue, SourceUsageSample } from '../domain/source-usage';
 import { type IdentityHasher } from '../security/identity-hasher';
+import {
+  listAntigravityTranscripts,
+  parseAntigravitySession,
+  readAntigravityWorkspaces,
+} from './antigravity';
 import { parseClaudeSession } from './claude';
 import { parseCodexSession } from './codex';
 import { parsePiSession } from './pi';
+
+type JsonDirectoryClient = Exclude<AgentClientId, 'opencode' | 'deepseek-harness'>;
 
 export interface JsonDirectoryCursor {
   version: 1;
@@ -21,16 +28,20 @@ export interface JsonDirectoryDelta {
 }
 
 export async function collectJsonDirectoryDelta(
-  client: Exclude<AgentClientId, 'opencode'>,
+  client: JsonDirectoryClient,
   root: string,
   previous: JsonDirectoryCursor | null,
   hasher: IdentityHasher,
 ): Promise<JsonDirectoryDelta> {
-  const files = await listSessionFiles(root);
+  const files =
+    client === 'antigravity'
+      ? await listAntigravityTranscripts(root)
+      : await listSessionFiles(root);
   const samples: SourceUsageSample[] = [];
   const issues: CollectorIssue[] = [];
   const nextFiles: Record<string, string> = {};
   let scannedFiles = 0;
+  let workspaces: Map<string, string> | undefined;
 
   for (const file of files) {
     const relativePath = relative(root, file);
@@ -44,7 +55,20 @@ export async function collectJsonDirectoryDelta(
       }
 
       const text = await readFile(file, 'utf8');
-      const result = parseClientFile(client, text, file);
+      let result;
+      if (client === 'antigravity') {
+        workspaces ??= readAntigravityWorkspaces(root);
+        const sessionId = relativePath.slice(0, relativePath.indexOf(sep));
+        // Both transcript variants represent the same session and steps.
+        result = parseAntigravitySession(
+          text,
+          join(root, sessionId),
+          sessionId,
+          workspaces.get(sessionId) ?? null,
+        );
+      } else {
+        result = parseClientFile(client, text, file);
+      }
       samples.push(...result.samples);
       issues.push(...result.issues);
       nextFiles[fileKey] = signature;
@@ -78,7 +102,7 @@ async function listSessionFiles(root: string): Promise<string[]> {
 }
 
 function parseClientFile(
-  client: Exclude<AgentClientId, 'opencode'>,
+  client: Exclude<JsonDirectoryClient, 'antigravity'>,
   text: string,
   sourceLocator: string,
 ) {

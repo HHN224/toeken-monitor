@@ -55,7 +55,8 @@ export class DashboardQuery {
             WHEN 'pi' THEN 2
             WHEN 'claude-code' THEN 3
             WHEN 'codex' THEN 4
-            ELSE 5
+            WHEN 'deepseek-harness' THEN 5
+            ELSE 6
           END`,
       )
       .all()
@@ -455,7 +456,7 @@ function smoothValues(values: number[], sigmaMinutes: number): number[] {
 }
 
 function emptyClientTokens(): ClientTokenBreakdown {
-  return { opencode: 0, pi: 0, 'claude-code': 0, codex: 0, 'deepseek-harness': 0 };
+  return { opencode: 0, pi: 0, 'claude-code': 0, codex: 0, 'deepseek-harness': 0, antigravity: 0 };
 }
 
 function localMinuteKey(date: Date): string {

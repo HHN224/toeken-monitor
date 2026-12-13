@@ -1,3 +1,4 @@
+import type * as FsPromises from 'node:fs/promises';
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -6,7 +7,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 const readFileMock = vi.hoisted(() => vi.fn());
 
 vi.mock('node:fs/promises', async () => {
-  const actual = await vi.importActual<typeof import('node:fs/promises')>('node:fs/promises');
+  const actual = await vi.importActual<typeof FsPromises>('node:fs/promises');
   return {
     ...actual,
     readFile: (...args: Parameters<typeof actual.readFile>) => readFileMock(...args),
@@ -22,7 +23,7 @@ describe('JSON directory delta cursor', () => {
   });
 
   it('retries a session file when the first read fails', async () => {
-    const actual = await vi.importActual<typeof import('node:fs/promises')>('node:fs/promises');
+    const actual = await vi.importActual<typeof FsPromises>('node:fs/promises');
     readFileMock.mockImplementation((...args: Parameters<typeof actual.readFile>) =>
       actual.readFile(...args),
     );

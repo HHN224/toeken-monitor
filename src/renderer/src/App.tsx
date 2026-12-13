@@ -38,6 +38,7 @@ const clientLabels: Record<AgentClientId, string> = {
   'claude-code': 'Claude Code',
   codex: 'Codex',
   'deepseek-harness': 'DeepSeek Harness',
+  antigravity: 'Antigravity',
 };
 const clientColors: Record<AgentClientId, string> = {
   opencode: '#55d6ae',
@@ -45,6 +46,7 @@ const clientColors: Record<AgentClientId, string> = {
   'claude-code': '#c78cff',
   codex: '#8ba5ff',
   'deepseek-harness': '#4dabf7',
+  antigravity: '#f47d99',
 };
 
 const ranges: Array<{ id: RangePreset; label: string }> = [

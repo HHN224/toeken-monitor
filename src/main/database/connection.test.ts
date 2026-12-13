@@ -12,7 +12,7 @@ describe('openMonitorDatabase', () => {
       .prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'usage_event'")
       .get() as { name: string } | undefined;
 
-    expect(migration).toEqual([{ version: 1 }, { version: 2 }]);
+    expect(migration).toEqual([{ version: 1 }, { version: 2 }, { version: 3 }]);
     expect(usageTable?.name).toBe('usage_event');
     database.close();
   });

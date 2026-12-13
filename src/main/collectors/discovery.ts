@@ -39,6 +39,11 @@ export function discoverSources(homeDirectory: string): DiscoveredSource[] {
       kind: 'directory',
       location: join(homeDirectory, '.dsh', 'sessions'),
     },
+    {
+      client: 'antigravity',
+      kind: 'directory',
+      location: join(homeDirectory, '.gemini', 'antigravity', 'brain'),
+    },
   ];
 
   return candidates.map((candidate) => {

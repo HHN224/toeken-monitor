@@ -188,7 +188,7 @@ function observedModelMatches(
   entry: CatalogEntry,
 ): boolean {
   if (!observedModel) return false;
-  if (observedModel === entry.model) return true;
+  if (observedModel === entry.model || entry.modelAliases?.includes(observedModel)) return true;
   const prefix = `${entry.provider}/`;
   if (!observedModel.startsWith(prefix)) return false;
   const modelPath = observedModel.slice(prefix.length);

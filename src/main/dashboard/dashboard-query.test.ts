@@ -22,6 +22,7 @@ describe('DashboardQuery', () => {
             'claude-code': 0,
             codex: 120,
             'deepseek-harness': 0,
+            antigravity: 0,
           },
           trendTokensByClient: {
             opencode: 0,
@@ -29,6 +30,7 @@ describe('DashboardQuery', () => {
             'claude-code': 0,
             codex: 120,
             'deepseek-harness': 0,
+            antigravity: 0,
           },
           costMicrousd: 30,
         },
@@ -50,6 +52,7 @@ describe('DashboardQuery', () => {
         'claude-code': 0,
         codex: minute === 15 ? 120 : 0,
         'deepseek-harness': 0,
+        antigravity: 0,
       },
       trendTokensByClient: {
         opencode: 0,
@@ -57,6 +60,7 @@ describe('DashboardQuery', () => {
         'claude-code': 0,
         codex: minute === 15 ? 120 : 0,
         'deepseek-harness': 0,
+        antigravity: 0,
       },
       costMicrousd: 0,
     }));

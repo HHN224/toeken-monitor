@@ -1,3 +1,7 @@
+import type { AgentClientId } from '../../shared/contracts';
+
+const deepSeekClients = ['opencode', 'pi', 'claude-code', 'codex', 'deepseek-harness'] as const;
+
 export interface Migration {
   version: number;
   sql: string;
@@ -118,13 +122,18 @@ export const migrations: Migration[] = [
   },
   {
     version: 2,
-    sql: `
-      -- Migrate deployed databases whose client CHECK constraints predate the
-      -- DeepSeek Harness collector. SQLite cannot ALTER a CHECK constraint, so
-      -- rebuild the two tables that carry the client enum, preserving their
-      -- indexes and data. New databases already create these tables with the
-      -- extended enum at migration 1, so this rebuild is a no-op for them only
-      -- in the sense that the table is already correct; it is still safe to run.
+    sql: rebuildClientTables(deepSeekClients),
+  },
+  {
+    version: 3,
+    sql: rebuildClientTables([...deepSeekClients, 'antigravity']),
+  },
+];
+
+function rebuildClientTables(clients: readonly AgentClientId[]): string {
+  const allowedClients = clients.map((client) => `'${client}'`).join(', ');
+  // SQLite requires a table rebuild to change a CHECK constraint.
+  return `
       DROP INDEX IF EXISTS usage_event_client_time_idx;
       DROP INDEX IF EXISTS usage_event_workspace_time_idx;
       DROP INDEX IF EXISTS usage_event_model_time_idx;
@@ -134,7 +143,7 @@ export const migrations: Migration[] = [
       CREATE TABLE usage_event (
         id TEXT PRIMARY KEY,
         source_fingerprint TEXT NOT NULL UNIQUE,
-        client TEXT NOT NULL CHECK (client IN ('opencode', 'pi', 'claude-code', 'codex', 'deepseek-harness')),
+        client TEXT NOT NULL CHECK (client IN (${allowedClients})),
         source_session_hash TEXT NOT NULL,
         occurred_at_utc TEXT NOT NULL,
         workspace_id TEXT REFERENCES workspace(id),
@@ -169,10 +178,9 @@ export const migrations: Migration[] = [
       CREATE INDEX usage_event_workspace_time_idx ON usage_event(workspace_id, occurred_at_utc);
       CREATE INDEX usage_event_model_time_idx ON usage_event(canonical_model_id, occurred_at_utc);
 
-      -- Rebuild collector_state with the extended client enum.
       ALTER TABLE collector_state RENAME TO collector_state_old;
       CREATE TABLE collector_state (
-        client TEXT PRIMARY KEY CHECK (client IN ('opencode', 'pi', 'claude-code', 'codex', 'deepseek-harness')),
+        client TEXT PRIMARY KEY CHECK (client IN (${allowedClients})),
         availability TEXT NOT NULL CHECK (availability IN ('available', 'missing', 'unsupported', 'error')),
         source_location_hash TEXT,
         last_successful_sync_at TEXT,
@@ -181,6 +189,5 @@ export const migrations: Migration[] = [
       ) STRICT;
       INSERT INTO collector_state SELECT * FROM collector_state_old;
       DROP TABLE collector_state_old;
-    `,
-  },
-];
+    `;
+}

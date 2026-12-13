@@ -9,6 +9,13 @@ Supported Agent Clients:
 - **Claude Code** (`~/.claude/projects`)
 - **Codex** (`~/.codex/sessions`)
 - **DeepSeek Harness** (`~/.dsh/sessions`, i.e. `session.jsonl.zstd` logs)
+- **Google Antigravity desktop** (`~/.gemini/antigravity/brain`)
+
+Antigravity usage is imported from local session transcripts. The monitor counts the recorded
+uncached input, cache reads, and output for model responses and compaction steps. It attributes a
+session to a workspace when Antigravity supplies a single local workspace URI in its session index.
+Known Gemini 4 Neon and Hydrogen variants use the standard paid API rates in effect at the time
+of the usage event. [Google AI Studio pricing](https://aistudio.google.com/docs/pricing)
 
 ## DeepSeek Harness observability
 

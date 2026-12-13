@@ -2,6 +2,7 @@ export interface CatalogEntry {
   id: string;
   provider: string;
   model: string;
+  modelAliases?: readonly string[];
   displayName: string;
   catalogVersion: number;
   effectiveFrom: string;
@@ -108,6 +109,52 @@ export const priceCatalog: CatalogEntry[] = [
     cacheReadMicrousdPerMillion: 7_000,
     cacheWriteMicrousdPerMillion: null,
     outputMicrousdPerMillion: 660_000,
+    longContextThreshold: null,
+    longInputMultiplier: 1,
+    longOutputMultiplier: 1,
+  },
+  {
+    id: 'google:gemini-4-neon:2026-11-18:v1',
+    provider: 'google',
+    model: 'gemini-4-neon',
+    modelAliases: [
+      'gemini-4-neon-low',
+      'gemini-4-neon-medium',
+      'gemini-4-neon-high',
+      'gemini-4-neon-xhigh',
+    ],
+    displayName: 'Gemini 4 Neon',
+    catalogVersion: 1,
+    effectiveFrom: '2026-11-18T00:00:00.000Z',
+    effectiveTo: '2027-01-12T00:00:00.000Z',
+    uncachedInputMicrousdPerMillion: 3_000_000,
+    cacheReadMicrousdPerMillion: 150_000,
+    cacheWriteMicrousdPerMillion: null,
+    outputMicrousdPerMillion: 15_000_000,
+    longContextThreshold: null,
+    longInputMultiplier: 1,
+    longOutputMultiplier: 1,
+  },
+  {
+    id: 'google:gemini-4-hydrogen:2026-11-12:v1',
+    provider: 'google',
+    model: 'gemini-4-hydrogen',
+    modelAliases: [
+      'gemini-4-hydrogen-low',
+      'gemini-4-hydrogen-medium',
+      'gemini-4-hydrogen-high',
+      'gemini-4-hydrogen-xhigh',
+      'gemini-4-hydrogen-tiered-high',
+      'gemini-4-hydrogen-tiered-xhigh',
+    ],
+    displayName: 'Gemini 4 Hydrogen',
+    catalogVersion: 1,
+    effectiveFrom: '2026-11-12T00:00:00.000Z',
+    effectiveTo: '2027-01-12T00:00:00.000Z',
+    uncachedInputMicrousdPerMillion: 1_500_000,
+    cacheReadMicrousdPerMillion: 75_000,
+    cacheWriteMicrousdPerMillion: null,
+    outputMicrousdPerMillion: 7_500_000,
     longContextThreshold: null,
     longInputMultiplier: 1,
     longOutputMultiplier: 1,

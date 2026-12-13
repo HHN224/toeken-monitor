@@ -3,7 +3,14 @@ import { z } from 'zod';
 import type { DashboardOverview, RangePreset } from './dashboard';
 import type { DeleteResult, ExportResult } from './data-management';
 
-export const agentClientIds = ['opencode', 'pi', 'claude-code', 'codex', 'deepseek-harness'] as const;
+export const agentClientIds = [
+  'opencode',
+  'pi',
+  'claude-code',
+  'codex',
+  'deepseek-harness',
+  'antigravity',
+] as const;
 
 export const AgentClientIdSchema = z.enum(agentClientIds);
 export type AgentClientId = z.infer<typeof AgentClientIdSchema>;
