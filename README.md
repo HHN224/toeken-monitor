@@ -41,6 +41,14 @@ pnpm package:win     # build the Windows NSIS installer into release/
 
 > Note: the collector reads session logs with the Zstandard API built into the Node.js runtime that Electron embeds. Electron 43 ships Node 24.x, which includes `node:zlib` `zstd*` support, so no extra native dependency is required.
 
+## Documentation
+
+| Resource                                     | Description                                                                          |
+| -------------------------------------------- | ------------------------------------------------------------------------------------ |
+| [CONTEXT.md](CONTEXT.md)                     | Ubiquitous language: the project's defined terms and what not to call them.          |
+| [Architecture decision records](docs/adr/)   | Numbered, append-only records of the significant design decisions, with an index.    |
+| [Price catalog](src/main/pricing/catalog.ts) | The versioned API-equivalent price entries used to price usage events at event time. |
+
 ## Data location
 
 - Monitor database: the Electron `userData` directory (`usage-monitor.db`), kept entirely local.
