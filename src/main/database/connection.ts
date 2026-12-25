@@ -1,5 +1,6 @@
 import { DatabaseSync } from 'node:sqlite';
 
+import { displayPath, modelLabel, projectLabel } from '../security/privacy';
 import { migrations } from './schema';
 
 export function openMonitorDatabase(path: string): DatabaseSync {
@@ -13,6 +14,9 @@ export function openMonitorDatabase(path: string): DatabaseSync {
       applied_at TEXT NOT NULL
     ) STRICT;
   `);
+  database.function('private_path', (path) => displayPath(String(path)));
+  database.function('private_project', (name) => projectLabel(String(name)));
+  database.function('private_model', (name) => modelLabel(name as string | null));
   applyMigrations(database);
   return database;
 }

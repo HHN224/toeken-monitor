@@ -34,7 +34,10 @@ function makeSessionLog(input: number, output: number): string {
       data: {
         turn: 1,
         step: 1,
-        message: { role: 'assistant', source: { provider: 'deepseek-official', model: 'deepseek-v4-pro' } },
+        message: {
+          role: 'assistant',
+          source: { provider: 'deepseek-official', model: 'deepseek-v4-pro' },
+        },
         usage: { inputTokens: input, outputTokens: output, cacheReadTokens: 0, reasoningTokens: 5 },
       },
     }),
@@ -65,7 +68,9 @@ describe('DeepSeek Harness end-to-end ingestion', () => {
     new PricingService(database).applyCatalog();
 
     const overview = new DashboardQuery(database).overview('all');
-    expect(overview.byClient.some((row) => row.id === 'deepseek-harness' && row.tokens > 0)).toBe(true);
+    expect(overview.byClient.some((row) => row.id === 'deepseek-harness' && row.tokens > 0)).toBe(
+      true,
+    );
     expect(overview.totals.pricedEvents).toBeGreaterThan(0);
 
     const event = database

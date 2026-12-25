@@ -13,7 +13,14 @@ describe('DeepSeek Harness delta collector', () => {
       zstdCompressSync(
         Buffer.from(
           [
-            JSON.stringify({ type: 'session', version: 0, id, createdAt: 1788317440002, cwd: 'C:\\proj', delegationDepth: 0 }),
+            JSON.stringify({
+              type: 'session',
+              version: 0,
+              id,
+              createdAt: 1788317440002,
+              cwd: 'C:\\proj',
+              delegationDepth: 0,
+            }),
             JSON.stringify({
               type: 'assistant/message',
               seq: 1,
@@ -21,8 +28,16 @@ describe('DeepSeek Harness delta collector', () => {
               data: {
                 turn: 1,
                 step: 1,
-                message: { role: 'assistant', source: { provider: 'deepseek-official', model: 'deepseek-v4-pro' } },
-                usage: { inputTokens: input, outputTokens: output, cacheReadTokens: 0, reasoningTokens: 5 },
+                message: {
+                  role: 'assistant',
+                  source: { provider: 'deepseek-official', model: 'deepseek-v4-pro' },
+                },
+                usage: {
+                  inputTokens: input,
+                  outputTokens: output,
+                  cacheReadTokens: 0,
+                  reasoningTokens: 5,
+                },
               },
             }),
             '',
@@ -46,7 +61,8 @@ describe('DeepSeek Harness delta collector', () => {
     expect(first.samples[0]?.sourceSessionId).toBe('session-a');
     expect(first.cursor.files).toEqual(
       expect.objectContaining({
-        [hasher.hash('source-file', 'deepseek-harness', 'session-a.jsonl.zstd')]: expect.any(String),
+        [hasher.hash('source-file', 'deepseek-harness', 'session-a.jsonl.zstd')]:
+          expect.any(String),
       }),
     );
 
@@ -65,7 +81,10 @@ describe('DeepSeek Harness delta collector', () => {
           data: {
             turn: 1,
             step: 2,
-            message: { role: 'assistant', source: { provider: 'deepseek-official', model: 'deepseek-v4-pro' } },
+            message: {
+              role: 'assistant',
+              source: { provider: 'deepseek-official', model: 'deepseek-v4-pro' },
+            },
             usage: { inputTokens: 50, outputTokens: 10, cacheReadTokens: 0 },
           },
         }) + '\n',

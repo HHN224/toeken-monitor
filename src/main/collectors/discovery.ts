@@ -1,4 +1,4 @@
-import { existsSync, statSync } from 'node:fs';
+import { statSync } from 'node:fs';
 import { join } from 'node:path';
 
 import type { AgentClientId } from '../../shared/contracts';
@@ -47,11 +47,13 @@ export function discoverSources(homeDirectory: string): DiscoveredSource[] {
   ];
 
   return candidates.map((candidate) => {
-    let available = false;
-    if (existsSync(candidate.location)) {
+    try {
       const stats = statSync(candidate.location);
-      available = candidate.kind === 'sqlite' ? stats.isFile() : stats.isDirectory();
+      const available = candidate.kind === 'sqlite' ? stats.isFile() : stats.isDirectory();
+      return { ...candidate, available };
+    } catch {
+      // A missing, inaccessible or concurrently removed source must not expose its path.
+      return { ...candidate, available: false };
     }
-    return { ...candidate, available };
   });
 }

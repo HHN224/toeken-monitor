@@ -46,16 +46,23 @@ export class ApplicationRuntime {
   }
 
   public start(): void {
-    void this.refresh();
+    const refresh = () =>
+      void this.refresh().catch(() => {
+        console.warn('Background usage refresh failed.');
+      });
+    refresh();
     if (this.timer) clearInterval(this.timer);
-    this.timer = setInterval(() => void this.refresh(), 30_000);
+    this.timer = setInterval(refresh, 30_000);
   }
 
   public async stop(): Promise<void> {
     if (this.timer) clearInterval(this.timer);
     this.timer = null;
-    await this.activeRefresh;
-    if (this.database.isOpen) this.database.close();
+    try {
+      await this.activeRefresh;
+    } finally {
+      if (this.database.isOpen) this.database.close();
+    }
   }
 
   public bootstrap(): BootstrapState {

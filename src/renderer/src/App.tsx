@@ -922,6 +922,6 @@ function syncLabel(value: string | null): string {
   return `${Math.floor(seconds / 86_400)}d ago`;
 }
 
-function errorMessage(cause: unknown): string {
-  return cause instanceof Error ? cause.message : 'Unable to load local usage data.';
+function errorMessage(_cause: unknown): string {
+  return 'Local operation failed. Check file access and try again.';
 }

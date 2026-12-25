@@ -54,4 +54,4 @@ const api: UsageMonitorApi = {
   },
 };
 
-contextBridge.exposeInMainWorld('usageMonitor', api);
+if (process.isMainFrame) contextBridge.exposeInMainWorld('usageMonitor', api);

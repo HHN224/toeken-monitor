@@ -3,6 +3,12 @@
   "version": "0.7.0",
   "description": "A private Windows desktop dashboard for local AI-agent token usage.",
   "private": true,
+  "author": "HHN224",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/HHN224/toeken-monitor.git"
+  },
   "type": "module",
   "main": "out/main/index.js",
   "packageManager": "pnpm@10.34.5",

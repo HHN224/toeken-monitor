@@ -9,6 +9,16 @@ coverage/
 *.db
 *.db-shm
 *.db-wal
+*.db-journal
+*.sqlite*
+identity.key
+*.csv
+*.jsonl
+*.ndjson
+*.jsonl.zstd
+*.pfx
+*.p12
+*.pem
 
 .env
 .env.*

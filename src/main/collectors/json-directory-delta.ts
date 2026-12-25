@@ -94,7 +94,10 @@ async function listSessionFiles(root: string): Promise<string[]> {
   for (const entry of entries) {
     const location = join(root, entry.name);
     if (entry.isDirectory()) output.push(...(await listSessionFiles(location)));
-    else if (['.json', '.jsonl', '.ndjson'].includes(extname(entry.name).toLowerCase())) {
+    else if (
+      entry.isFile() &&
+      ['.json', '.jsonl', '.ndjson'].includes(extname(entry.name).toLowerCase())
+    ) {
       output.push(location);
     }
   }

@@ -4,6 +4,7 @@ import type { WorkspaceAttribution } from '../attribution/project-resolver';
 import type { SourceUsageSample } from '../domain/source-usage';
 import { normalizeTokenObservation, type TokenQuantity } from '../domain/token-normalization';
 import { type IdentityHasher } from '../security/identity-hasher';
+import { displayPath, modelLabel, projectLabel } from '../security/privacy';
 
 export class UsageRepository {
   public constructor(
@@ -29,8 +30,8 @@ export class UsageRepository {
 
     if (attribution) this.upsertAttribution(attribution, now);
     const observedModelId = this.upsertObservedModel(
-      sample.observedProvider,
-      sample.observedModel,
+      modelLabel(sample.observedProvider),
+      modelLabel(sample.observedModel),
       now,
     );
 
@@ -136,7 +137,7 @@ export class UsageRepository {
       .run(
         attribution.projectId,
         attribution.projectIdentityHash,
-        attribution.projectName,
+        projectLabel(attribution.projectName),
         attribution.projectIdentityKind,
         now,
         now,
@@ -156,7 +157,7 @@ export class UsageRepository {
         attribution.workspaceId,
         attribution.projectId,
         attribution.workspacePathHash,
-        attribution.workspaceDisplayPath,
+        displayPath(attribution.workspaceDisplayPath),
         now,
         now,
       );

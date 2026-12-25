@@ -2,29 +2,55 @@ import { writeFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { basename, join } from 'node:path';
 
-import { app, BrowserWindow, dialog, ipcMain } from 'electron';
+import { app, BrowserWindow, dialog, ipcMain, protocol, session } from 'electron';
 
 import { BootstrapStateSchema } from '../shared/contracts';
 import { DeleteResultSchema, ExportResultSchema } from '../shared/data-management';
 import { DashboardOverviewSchema, RangePresetSchema } from '../shared/dashboard';
 import { ApplicationRuntime } from './application-runtime';
+import { rendererPage, secureSession } from './security/renderer-policy';
+
+protocol.registerSchemesAsPrivileged([
+  { scheme: 'monitor', privileges: { standard: true, secure: true } },
+]);
+const page = rendererPage(app.isPackaged, process.env.ELECTRON_RENDERER_URL);
+let mainWindow: BrowserWindow | null = null;
 
 let runtime: ApplicationRuntime | null = null;
 let stopping = false;
 
+function handle(channel: string, action: (value: unknown) => unknown): void {
+  ipcMain.handle(channel, async (event, value: unknown) => {
+    const frame = event.senderFrame;
+    if (
+      !mainWindow ||
+      event.sender !== mainWindow.webContents ||
+      !frame ||
+      frame !== event.sender.mainFrame ||
+      frame.url !== page
+    ) {
+      throw new Error('Untrusted renderer.');
+    }
+    try {
+      return await action(value);
+    } catch {
+      // Electron logs rejected handler errors and forwards their messages to the renderer.
+      throw new Error('Local usage operation failed.');
+    }
+  });
+}
+
 function registerIpcHandlers(application: ApplicationRuntime): void {
-  ipcMain.handle('app:get-bootstrap-state', () =>
-    BootstrapStateSchema.parse(application.bootstrap()),
-  );
-  ipcMain.handle('dashboard:get-overview', (_event, range: unknown) =>
+  handle('app:get-bootstrap-state', () => BootstrapStateSchema.parse(application.bootstrap()));
+  handle('dashboard:get-overview', (range: unknown) =>
     DashboardOverviewSchema.parse(application.overview(RangePresetSchema.parse(range))),
   );
-  ipcMain.handle('usage:refresh', async (_event, range: unknown) => {
+  handle('usage:refresh', async (range: unknown) => {
     const preset = RangePresetSchema.parse(range);
     await application.refresh();
     return DashboardOverviewSchema.parse(application.overview(preset));
   });
-  ipcMain.handle('usage:export', async (_event, range: unknown) => {
+  handle('usage:export', async (range: unknown) => {
     const preset = RangePresetSchema.parse(range);
     const exported = application.exportCsv(preset);
     const date = new Date().toISOString().slice(0, 10);
@@ -49,7 +75,7 @@ function registerIpcHandlers(application: ApplicationRuntime): void {
       fileName: basename(result.filePath),
     });
   });
-  ipcMain.handle('usage:delete-imported', async () =>
+  handle('usage:delete-imported', async () =>
     DeleteResultSchema.parse(await application.deleteImportedUsage()),
   );
 }
@@ -61,6 +87,7 @@ function createWindow(): BrowserWindow {
     minWidth: 1024,
     minHeight: 680,
     show: false,
+    icon: join(app.getAppPath(), 'build/icon.png'),
     backgroundColor: '#0c1017',
     autoHideMenuBar: true,
     webPreferences: {
@@ -71,35 +98,45 @@ function createWindow(): BrowserWindow {
     },
   });
 
+  mainWindow = window;
+  window.once('closed', () => {
+    mainWindow = null;
+  });
   window.once('ready-to-show', () => window.show());
   window.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
-  window.webContents.on('will-navigate', (event, url) => {
-    const currentUrl = window.webContents.getURL();
-    if (currentUrl && url !== currentUrl) event.preventDefault();
+  window.webContents.on('will-navigate', (event) => event.preventDefault());
+  window.webContents.on('will-redirect', (event) => event.preventDefault());
+  void window.loadURL(page).catch(() => {
+    dialog.showErrorBox('Personal Usage Monitor', 'Unable to load the dashboard.');
+    app.quit();
   });
-
-  if (process.env.ELECTRON_RENDERER_URL) {
-    void window.loadURL(process.env.ELECTRON_RENDERER_URL);
-  } else {
-    void window.loadFile(join(__dirname, '../renderer/index.html'));
-  }
 
   return window;
 }
 
-app.whenReady().then(async () => {
-  runtime = await ApplicationRuntime.create(app.getPath('userData'), homedir(), app.getVersion());
-  registerIpcHandlers(runtime);
-  createWindow();
-  runtime.start();
+app
+  .whenReady()
+  .then(async () => {
+    secureSession(session.defaultSession, page, join(__dirname, '../renderer'));
+    runtime = await ApplicationRuntime.create(app.getPath('userData'), homedir(), app.getVersion());
+    registerIpcHandlers(runtime);
+    createWindow();
+    runtime.start();
 
-  app.on('activate', () => {
-    if (BrowserWindow.getAllWindows().length === 0) createWindow();
+    app.on('activate', () => {
+      if (BrowserWindow.getAllWindows().length === 0) createWindow();
+    });
+  })
+  .catch(() => {
+    dialog.showErrorBox('Personal Usage Monitor', 'Unable to initialize local usage monitoring.');
+    app.quit();
   });
-});
 
 app.on('window-all-closed', () => {
   if (stopping) return;
   stopping = true;
-  void runtime?.stop().finally(() => app.quit());
+  void runtime?.stop().then(
+    () => app.quit(),
+    () => app.quit(),
+  );
 });

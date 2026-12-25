@@ -1,8 +1,10 @@
 import { execFile } from 'node:child_process';
+import { homedir } from 'node:os';
 import { basename, resolve } from 'node:path';
 import { promisify } from 'node:util';
 
 import { type IdentityHasher } from '../security/identity-hasher';
+import { displayPath as redactPath, isLocalWorkspace, projectLabel } from '../security/privacy';
 
 const execFileAsync = promisify(execFile);
 
@@ -19,9 +21,13 @@ export interface WorkspaceAttribution {
 export class ProjectResolver {
   private readonly cache = new Map<string, Promise<WorkspaceAttribution>>();
 
-  public constructor(private readonly hasher: IdentityHasher) {}
+  public constructor(
+    private readonly hasher: IdentityHasher,
+    private readonly home = homedir(),
+  ) {}
 
-  public resolve(workspacePath: string): Promise<WorkspaceAttribution> {
+  public resolve(workspacePath: string): Promise<WorkspaceAttribution | null> {
+    if (!isLocalWorkspace(workspacePath)) return Promise.resolve(null);
     const displayPath = resolve(workspacePath);
     const cacheKey = normalizePath(displayPath);
     const existing = this.cache.get(cacheKey);
@@ -41,7 +47,11 @@ export class ProjectResolver {
 
     try {
       const root = await runGit(displayPath, ['rev-parse', '--show-toplevel']);
-      const commonDirectory = await runGit(displayPath, ['rev-parse', '--git-common-dir']);
+      const commonDirectory = await runGit(displayPath, [
+        'rev-parse',
+        '--path-format=absolute',
+        '--git-common-dir',
+      ]);
       const remote = await runGit(displayPath, ['remote', 'get-url', 'origin']).catch(() => null);
       const safeRemote = remote ? sanitizeGitRemote(remote) : null;
       const commonIdentity = normalizePath(resolve(root, commonDirectory));
@@ -51,11 +61,13 @@ export class ProjectResolver {
       return {
         projectId: this.hasher.hash('project-id', projectIdentityHash),
         projectIdentityHash,
-        projectName: safeRemote ? repositoryNameFromRemote(safeRemote) : basename(root),
+        projectName: projectLabel(
+          safeRemote ? repositoryNameFromRemote(safeRemote) : basename(redactPath(root, this.home)),
+        ),
         projectIdentityKind: 'git',
         workspaceId,
         workspacePathHash,
-        workspaceDisplayPath: displayPath,
+        workspaceDisplayPath: redactPath(displayPath, this.home),
       };
     } catch {
       const projectIdentityHash = this.hasher.hash(
@@ -66,11 +78,11 @@ export class ProjectResolver {
       return {
         projectId: this.hasher.hash('project-id', projectIdentityHash),
         projectIdentityHash,
-        projectName: basename(displayPath),
+        projectName: projectLabel(basename(redactPath(displayPath, this.home))),
         projectIdentityKind: 'directory',
         workspaceId,
         workspacePathHash,
-        workspaceDisplayPath: displayPath,
+        workspaceDisplayPath: redactPath(displayPath, this.home),
       };
     }
   }
@@ -81,6 +93,7 @@ async function runGit(cwd: string, arguments_: string[]): Promise<string> {
     encoding: 'utf8',
     maxBuffer: 1024 * 1024,
     windowsHide: true,
+    timeout: 5000,
   });
   const value = result.stdout.trim();
   if (!value) throw new Error('Git returned an empty identity value.');
@@ -92,20 +105,24 @@ function normalizePath(value: string): string {
 }
 
 export function sanitizeGitRemote(remote: string): string {
-  const trimmed = remote.trim().replace(/\.git$/i, '');
+  const trimmed = remote
+    .trim()
+    .replace(/[?#].*$/, '')
+    .replace(/\/$/, '')
+    .replace(/\.git$/i, '');
+  if (/[\r\n\0\\]/.test(trimmed)) return '';
   try {
     const url = new URL(trimmed);
-    url.username = '';
-    url.password = '';
+    if (
+      !['https:', 'http:', 'ssh:', 'git:'].includes(url.protocol) ||
+      !url.hostname ||
+      url.pathname === '/'
+    )
+      return '';
     return `${url.hostname.toLocaleLowerCase('en-US')}${url.pathname}`.replace(/\/$/, '');
   } catch {
-    const scp = trimmed
-      .replace(/^[^@/\\]+@/, '')
-      .replace(':', '/')
-      .replace(/\/$/, '');
-    const slash = scp.indexOf('/');
-    if (slash === -1) return scp.toLocaleLowerCase('en-US');
-    return `${scp.slice(0, slash).toLocaleLowerCase('en-US')}${scp.slice(slash)}`;
+    const scp = /^(?:[^@/\s]+@)?([a-z0-9.-]+):\/?([^@:\s]+)$/i.exec(trimmed);
+    return scp ? `${scp[1]!.toLowerCase()}/${scp[2]}` : '';
   }
 }
 

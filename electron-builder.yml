@@ -5,8 +5,11 @@ directories:
 files:
   - out/**/*
   - package.json
+  - build/icon.png
+  - LICENSE
 asar: true
 win:
+  icon: build/icon.ico
   target:
     - target: nsis
       arch:

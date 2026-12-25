@@ -3,6 +3,7 @@ import type { DatabaseSync } from 'node:sqlite';
 import type { DeleteResult } from '../../shared/data-management';
 import type { RangePreset } from '../../shared/dashboard';
 import { startOfRange } from '../dashboard/dashboard-query';
+import { displayPath, modelLabel, projectLabel } from '../security/privacy';
 
 export interface CsvExport {
   contents: string;
@@ -76,7 +77,14 @@ export class DataManagementService {
                 ? ''
                 : csvCell((Number(value) / 1_000_000).toFixed(6));
             }
-            return csvCell(row[header]);
+            const value = row[header];
+            if (typeof value === 'string') {
+              if (header === 'workspace') return csvCell(displayPath(value));
+              if (header === 'project') return csvCell(projectLabel(value));
+              if (header === 'observed_model' || header === 'provider')
+                return csvCell(modelLabel(value));
+            }
+            return csvCell(value);
           })
           .join(','),
       );
@@ -107,6 +115,6 @@ export class DataManagementService {
 function csvCell(value: unknown): string {
   if (value === null || value === undefined) return '';
   let text = String(value);
-  if (/^[=+\-@\t\r]/.test(text)) text = `'${text}`;
+  if (/^(?:[\t\r\n]|\s*[=+\-@＝＋－＠])/.test(text)) text = `'${text}`;
   return /[",\r\n]/.test(text) ? `"${text.replaceAll('"', '""')}"` : text;
 }

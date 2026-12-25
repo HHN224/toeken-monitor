@@ -33,7 +33,7 @@ export class IngestionService {
   ) {
     this.cursors = new CursorRepository(database);
     this.usage = new UsageRepository(database, hasher);
-    this.projects = new ProjectResolver(hasher);
+    this.projects = new ProjectResolver(hasher, homeDirectory);
   }
 
   public refresh(): Promise<RefreshResult> {

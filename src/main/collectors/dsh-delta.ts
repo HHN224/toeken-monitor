@@ -86,7 +86,8 @@ async function listSessionLogs(root: string): Promise<string[]> {
     for (const entry of entries) {
       const location = join(directory, entry.name);
       if (entry.isDirectory()) await walk(location);
-      else if (extname(entry.name).toLowerCase() === '.zstd') output.push(location);
+      else if (entry.isFile() && extname(entry.name).toLowerCase() === '.zstd')
+        output.push(location);
     }
   };
   await walk(root);

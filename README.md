@@ -17,9 +17,11 @@ A private, Windows-first desktop dashboard for tracking local AI-agent token usa
 <summary><strong>More Previews: Compact Pixel HUD &amp; Classic Dark Theme</strong></summary>
 
 #### Compact Pixel HUD Mode
+
 ![Compact Pixel HUD Mode](docs/preview/pixel-hud.png)
 
 #### Classic Dark Theme
+
 ![Classic Dark Theme](docs/preview/classic-dark.png)
 
 </details>
@@ -34,14 +36,14 @@ Personal Usage Monitor reads **metadata only** from your local AI coding agents 
 
 ## Supported Agent Clients
 
-| Agent Client | Local Source Path |
-| --- | --- |
-| **Codex** | `~/.codex/sessions` |
-| **Claude Code** | `~/.claude/projects` |
-| **Google Antigravity** | `~/.gemini/antigravity/brain` |
+| Agent Client                 | Local Source Path                        |
+| ---------------------------- | ---------------------------------------- |
+| **Codex**                    | `~/.codex/sessions`                      |
+| **Claude Code**              | `~/.claude/projects`                     |
+| **Google Antigravity**       | `~/.gemini/antigravity/brain`            |
 | **DeepSeek Harness (`dsh`)** | `~/.dsh/sessions` (`session.jsonl.zstd`) |
-| **OpenCode** | `~/.local/share/opencode/opencode.db` |
-| **Pi Agent** | `~/.pi/agent/sessions` |
+| **OpenCode**                 | `~/.local/share/opencode/opencode.db`    |
+| **Pi Agent**                 | `~/.pi/agent/sessions`                   |
 
 ## Quick Start
 
@@ -56,8 +58,8 @@ pnpm package:win     # build Windows NSIS installer into release/
 
 ## Documentation
 
-| Resource | Description |
-| --- | --- |
-| [CONTEXT.md](CONTEXT.md) | Ubiquitous language and domain definitions |
-| [Architecture Decision Records](docs/adr/) | Numbered records of key design decisions |
-| [Price Catalog](src/main/pricing/catalog.ts) | Versioned API-equivalent model pricing |
+| Resource                                     | Description                                |
+| -------------------------------------------- | ------------------------------------------ |
+| [CONTEXT.md](CONTEXT.md)                     | Ubiquitous language and domain definitions |
+| [Architecture Decision Records](docs/adr/)   | Numbered records of key design decisions   |
+| [Price Catalog](src/main/pricing/catalog.ts) | Versioned API-equivalent model pricing     |

@@ -128,6 +128,18 @@ export const migrations: Migration[] = [
     version: 3,
     sql: rebuildClientTables([...deepSeekClients, 'antigravity']),
   },
+  {
+    version: 4,
+    // Existing sessions may never be scanned again. Leave identities and cursors intact.
+    sql: `
+      UPDATE project SET name = CASE WHEN EXISTS (
+        SELECT 1 FROM workspace
+        WHERE project_id = project.id AND private_path(display_path) = '~'
+      ) THEN '~' ELSE private_project(name) END;
+      UPDATE workspace SET display_path = private_path(display_path);
+      UPDATE observed_model SET provider = private_model(provider), model = private_model(model);
+    `,
+  },
 ];
 
 function rebuildClientTables(clients: readonly AgentClientId[]): string {
