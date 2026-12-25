@@ -2,10 +2,10 @@ import { join } from 'node:path';
 
 import type { DatabaseSync } from 'node:sqlite';
 
-import type { BootstrapState, CollectorStatus } from '../shared/contracts';
+import type { AddCustomSourceInput, AgentClientId, BootstrapState } from '../shared/contracts';
 import type { DeleteResult } from '../shared/data-management';
 import type { DashboardOverview, RangePreset } from '../shared/dashboard';
-import { discoverSources } from './collectors/discovery';
+import { SourceRegistry } from './collectors/source-registry';
 import { DashboardQuery } from './dashboard/dashboard-query';
 import { openMonitorDatabase } from './database/connection';
 import { DataManagementService, type CsvExport } from './data-management/data-management-service';
@@ -19,11 +19,11 @@ export class ApplicationRuntime {
 
   private constructor(
     private readonly database: DatabaseSync,
+    private readonly sources: SourceRegistry,
     private readonly ingestion: IngestionService,
     private readonly pricing: PricingService,
     private readonly dashboard: DashboardQuery,
     private readonly dataManagement: DataManagementService,
-    private readonly homeDirectory: string,
     private readonly appVersion: string,
   ) {}
 
@@ -34,13 +34,14 @@ export class ApplicationRuntime {
   ): Promise<ApplicationRuntime> {
     const hasher = await loadIdentityHasher(userDataDirectory);
     const database = openMonitorDatabase(join(userDataDirectory, 'usage-monitor.db'));
+    const sources = new SourceRegistry(database, homeDirectory);
     return new ApplicationRuntime(
       database,
+      sources,
       new IngestionService(database, homeDirectory, hasher),
       new PricingService(database),
-      new DashboardQuery(database),
+      new DashboardQuery(database, sources),
       new DataManagementService(database),
-      homeDirectory,
       appVersion,
     );
   }
@@ -66,17 +67,34 @@ export class ApplicationRuntime {
   }
 
   public bootstrap(): BootstrapState {
-    const stored = this.readCollectorStatuses();
-    const collectors = stored.length > 0 ? stored : this.discoveryStatuses();
     return {
       appVersion: this.appVersion,
       platform: 'win32',
       databaseReady: true,
-      collectors,
+      ...this.sources.snapshot(),
     };
   }
 
   public overview(range: RangePreset): DashboardOverview {
+    return this.dashboard.overview(range);
+  }
+
+  public async addCustomSource(
+    input: AddCustomSourceInput,
+    range: RangePreset,
+  ): Promise<DashboardOverview> {
+    await this.activeRefresh;
+    this.sources.addCustomSource(input);
+    await this.refresh();
+    return this.dashboard.overview(range);
+  }
+
+  public async removeCustomSource(
+    id: AgentClientId,
+    range: RangePreset,
+  ): Promise<DashboardOverview> {
+    await this.activeRefresh;
+    this.sources.removeCustomSource(id);
     return this.dashboard.overview(range);
   }
 
@@ -100,33 +118,5 @@ export class ApplicationRuntime {
   private async runRefresh(): Promise<void> {
     await this.ingestion.refresh();
     this.pricing.applyCatalog();
-  }
-
-  private readCollectorStatuses(): CollectorStatus[] {
-    return this.database
-      .prepare(
-        `SELECT client, availability, last_successful_sync_at, message
-           FROM collector_state
-          ORDER BY client`,
-      )
-      .all()
-      .map((row) => {
-        const value = row as Record<string, unknown>;
-        return {
-          id: value.client as CollectorStatus['id'],
-          availability: value.availability as CollectorStatus['availability'],
-          lastSuccessfulSyncAt: (value.last_successful_sync_at as string | null) ?? null,
-          message: (value.message as string | null) ?? null,
-        };
-      });
-  }
-
-  private discoveryStatuses(): CollectorStatus[] {
-    return discoverSources(this.homeDirectory).map((source) => ({
-      id: source.client,
-      availability: source.available ? 'available' : 'missing',
-      lastSuccessfulSyncAt: null,
-      message: source.available ? 'Ready for first import.' : 'Local source was not found.',
-    }));
   }
 }

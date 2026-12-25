@@ -1,6 +1,6 @@
-import type { AgentClientId } from '../../shared/contracts';
+import type { AgentClientId, BuiltinAgentClientId } from '../../shared/contracts';
 
-export const clientColors: Record<AgentClientId, string> = {
+const builtinClientColors: Record<BuiltinAgentClientId, string> = {
   opencode: '#55d6ae',
   pi: '#f2b86b',
   'claude-code': '#c78cff',
@@ -8,6 +8,8 @@ export const clientColors: Record<AgentClientId, string> = {
   'deepseek-harness': '#4dabf7',
   antigravity: '#f47d99',
 };
+
+export const clientColors: Record<AgentClientId, string> = builtinClientColors;
 
 // Compile the pixel maps once, with one SVG path per shade.
 function sprite(base: string, shadow: string, light: string, map: string) {
@@ -198,7 +200,7 @@ xllx..xlgx..xllx
 ..xxxxxxxxxxxx..`,
   ),
   codex: sprite(
-    clientColors.codex,
+    builtinClientColors.codex,
     '#4653a2',
     '#d4e4ff',
     `
@@ -220,7 +222,7 @@ xllloooooooosx..
 ......xx........`,
   ),
   'claude-code': sprite(
-    clientColors['claude-code'],
+    builtinClientColors['claude-code'],
     '#68429d',
     '#edd3ff',
     `
@@ -241,7 +243,7 @@ xooooosssssssssx
 .xxxxxxxxxxxxxx.`,
   ),
   antigravity: sprite(
-    clientColors.antigravity,
+    builtinClientColors.antigravity,
     '#ad376b',
     '#ffcbdf',
     `
@@ -262,7 +264,7 @@ xllloowwwwoosssx
 .......xx.......`,
   ),
   opencode: sprite(
-    clientColors.opencode,
+    builtinClientColors.opencode,
     '#25877c',
     '#b2ffe6',
     `
@@ -282,7 +284,7 @@ xxoxxxllllxxxoxx
 ...xxxxxxxxxx...`,
   ),
   pi: sprite(
-    clientColors.pi,
+    builtinClientColors.pi,
     '#aa5b34',
     '#ffedac',
     `
@@ -304,7 +306,7 @@ xloxxooxxolxxosx
 .......xx.......`,
   ),
   'deepseek-harness': sprite(
-    clientColors['deepseek-harness'],
+    builtinClientColors['deepseek-harness'],
     '#295a98',
     '#b1edff',
     `
@@ -324,17 +326,73 @@ xgsogxxxxxxgosgx
 .xggggooooggggx.
 .xxxxxxxxxxxxxx.`,
   ),
+  custom: sprite(
+    '#5eead4',
+    '#0f766e',
+    '#ccfbf1',
+    `
+....xx....xx....
+....xlx..xlx....
+....xlx..xlx....
+..xxxxxxxxxxxx..
+.xllloooooooosx.
+.xlooggggggoosx.
+.xlogwllllggosx.
+.xloglooooglosx.
+.xloglooooglosx.
+.xloggggggggosx.
+.xlooooooooossx.
+..xssssssssssx..
+....xxxoooxxx...
+......xooox.....
+......xsssx.....
+.......xxx......`,
+  ),
 };
+
+export type PixelIconName = keyof typeof icons;
+
+export function isBuiltinIcon(name: string): name is PixelIconName {
+  return name in icons;
+}
 
 export function PixelIcon({
   name,
   size = 16,
   className,
+  accentColor,
 }: {
-  name: keyof typeof icons;
+  name: string;
   size?: number;
   className?: string;
+  accentColor?: string;
 }) {
+  const spriteNodes = isBuiltinIcon(name)
+    ? icons[name]
+    : accentColor
+      ? sprite(
+          accentColor,
+          '#2f2850',
+          '#f5f2ff',
+          `
+....xx....xx....
+....xlx..xlx....
+....xlx..xlx....
+..xxxxxxxxxxxx..
+.xllloooooooosx.
+.xlooggggggoosx.
+.xlogwllllggosx.
+.xloglooooglosx.
+.xloglooooglosx.
+.xloggggggggosx.
+.xlooooooooossx.
+..xssssssssssx..
+....xxxoooxxx...
+......xooox.....
+......xsssx.....
+.......xxx......`,
+        )
+      : icons.custom;
   return (
     <svg
       aria-hidden="true"
@@ -345,7 +403,7 @@ export function PixelIcon({
       shapeRendering="crispEdges"
       style={{ imageRendering: 'pixelated' }}
     >
-      {icons[name]}
+      {spriteNodes}
     </svg>
   );
 }

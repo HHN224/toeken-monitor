@@ -1,16 +1,16 @@
-import { agentClientIds, type AgentClientId, type CollectorStatus } from '../../shared/contracts';
+import {
+  builtinClients,
+  type AgentClientId,
+  type ClientDescriptor,
+  type CollectorStatus,
+} from '../../shared/contracts';
 import type { TokenBreakdown, TrendPoint } from '../../shared/dashboard';
 import { PixelIcon } from './pixel-icons';
 import { activityStrip, adventurerStats, tokenLoot } from './rpg-metrics';
 
-export const clientLabels: Record<AgentClientId, string> = {
-  opencode: 'OpenCode',
-  pi: 'Pi Agent',
-  'claude-code': 'Claude Code',
-  codex: 'Codex',
-  'deepseek-harness': 'DeepSeek Harness',
-  antigravity: 'Antigravity',
-};
+export const clientLabels: Record<AgentClientId, string> = Object.fromEntries(
+  builtinClients.map((client) => [client.id, client.label]),
+);
 
 function Skyline() {
   return (
@@ -62,10 +62,12 @@ function Skyline() {
 export function StatusBanner({
   tokens,
   collectors,
+  clients = builtinClients,
   compact,
 }: {
   tokens: number;
   collectors: CollectorStatus[];
+  clients?: readonly ClientDescriptor[];
   compact: boolean;
 }) {
   const { level, title, expProgress, nextLevelTokens } = adventurerStats(tokens);
@@ -98,21 +100,22 @@ export function StatusBanner({
       {!compact && <Skyline />}
       <div className="party">
         <strong>
-          {ready}/{agentClientIds.length} PARTY READY
+          {ready}/{clients.length} PARTY READY
         </strong>
         <div className="party-members">
-          {agentClientIds.map((id) => {
-            const state = collectors.find((item) => item.id === id)?.availability ?? 'unknown';
-            const label = `${clientLabels[id]} · ${state}`;
+          {clients.map((client) => {
+            const state =
+              collectors.find((item) => item.id === client.id)?.availability ?? 'unknown';
+            const label = `${client.label} · ${state}`;
             return (
               <span
-                key={id}
+                key={client.id}
                 className={`party-member state-${state}`}
                 role="img"
                 title={label}
                 aria-label={label}
               >
-                {!compact && <PixelIcon name={id} size={32} />}
+                {!compact && <PixelIcon name={client.id} size={32} accentColor={client.color} />}
                 <i />
               </span>
             );

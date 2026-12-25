@@ -1,3 +1,4 @@
+import { homedir } from 'node:os';
 import type { DatabaseSync } from 'node:sqlite';
 
 import {
@@ -8,7 +9,8 @@ import {
   type TrendGranularity,
   type TrendPoint,
 } from '../../shared/dashboard';
-import { agentClientIds, type AgentClientId, type CollectorStatus } from '../../shared/contracts';
+import { agentClientIds, type AgentClientId } from '../../shared/contracts';
+import { SourceRegistry } from '../collectors/source-registry';
 
 interface AggregateRow {
   events: number;
@@ -23,13 +25,18 @@ interface AggregateRow {
 }
 
 export class DashboardQuery {
-  public constructor(private readonly database: DatabaseSync) {}
+  public constructor(
+    private readonly database: DatabaseSync,
+    private readonly sources = new SourceRegistry(database, homedir()),
+  ) {}
 
   public overview(range: RangePreset): DashboardOverview {
     const start = startOfRange(range);
     const filter = start ? 'WHERE usage_event.occurred_at_utc >= ?' : '';
     const parameters = start ? [start] : [];
     const trendGranularity: TrendGranularity = range === 'today' ? 'minute' : 'day';
+    const { clients, collectors } = this.sources.snapshot();
+    const knownClientIds = clients.map((client) => client.id);
     const aggregate = this.database
       .prepare(
         `SELECT COUNT(*) AS events,
@@ -46,30 +53,6 @@ export class DashboardQuery {
       )
       .get(...parameters) as unknown as AggregateRow;
 
-    const collectors = this.database
-      .prepare(
-        `SELECT client AS id, availability, last_successful_sync_at, message
-           FROM collector_state
-          ORDER BY CASE client
-            WHEN 'opencode' THEN 1
-            WHEN 'pi' THEN 2
-            WHEN 'claude-code' THEN 3
-            WHEN 'codex' THEN 4
-            WHEN 'deepseek-harness' THEN 5
-            ELSE 6
-          END`,
-      )
-      .all()
-      .map((row) => {
-        const value = row as Record<string, unknown>;
-        return {
-          id: value.id as AgentClientId,
-          availability: value.availability as CollectorStatus['availability'],
-          lastSuccessfulSyncAt: (value.last_successful_sync_at as string | null) ?? null,
-          message: (value.message as string | null) ?? null,
-        };
-      });
-
     const overview = {
       range,
       timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
@@ -80,6 +63,7 @@ export class DashboardQuery {
           .filter((value): value is string => value !== null)
           .sort()
           .at(-1) ?? null,
+      clients,
       totals: {
         events: aggregate.events,
         normalizedEvents: aggregate.normalized_events,
@@ -99,7 +83,7 @@ export class DashboardQuery {
       byProject: this.namedBreakdown('project', filter, parameters),
       byModel: this.namedBreakdown('model', filter, parameters),
       trendGranularity,
-      trend: this.trend(filter, parameters, trendGranularity),
+      trend: this.trend(filter, parameters, trendGranularity, knownClientIds),
       recentSessions: this.recentSessions(filter, parameters),
     };
     return DashboardOverviewSchema.parse(overview);
@@ -261,7 +245,12 @@ export class DashboardQuery {
       });
   }
 
-  private trend(filter: string, parameters: string[], granularity: TrendGranularity): TrendPoint[] {
+  private trend(
+    filter: string,
+    parameters: string[],
+    granularity: TrendGranularity,
+    knownClientIds: readonly AgentClientId[] = agentClientIds,
+  ): TrendPoint[] {
     const bucketExpression =
       granularity === 'minute'
         ? "strftime('%Y-%m-%dT%H:%M:00', occurred_at_utc, 'localtime')"
@@ -288,19 +277,22 @@ export class DashboardQuery {
           ORDER BY date`,
       )
       .all(...parameters) as Array<Record<string, unknown>>;
+    const allIds = Array.from(
+      new Set<AgentClientId>([...knownClientIds, ...clientRows.map((row) => String(row.client))]),
+    );
     const tokensByDate = new Map<string, ClientTokenBreakdown>();
 
     for (const row of clientRows) {
       const date = String(row.date);
-      const client = row.client as AgentClientId;
-      const breakdown = tokensByDate.get(date) ?? emptyClientTokens();
+      const client = String(row.client);
+      const breakdown = tokensByDate.get(date) ?? emptyClientTokens(allIds);
       breakdown[client] = Number(row.tokens ?? 0);
       tokensByDate.set(date, breakdown);
     }
 
     const points: TrendPoint[] = aggregateRows.map((row) => {
       const date = String(row.date);
-      const tokensByClient = tokensByDate.get(date) ?? emptyClientTokens();
+      const tokensByClient = tokensByDate.get(date) ?? emptyClientTokens(allIds);
       return {
         date,
         tokens: Number(row.tokens ?? 0),
@@ -311,7 +303,9 @@ export class DashboardQuery {
       };
     });
 
-    return granularity === 'minute' ? smoothMinuteTrend(fillMinuteTrend(points)) : points;
+    return granularity === 'minute'
+      ? smoothMinuteTrend(fillMinuteTrend(points, new Date(), allIds))
+      : points;
   }
 
   private recentSessions(filter: string, parameters: string[]) {
@@ -371,9 +365,19 @@ export function startOfRange(range: RangePreset): string | null {
   return date.toISOString();
 }
 
-export function fillMinuteTrend(points: TrendPoint[], now = new Date()): TrendPoint[] {
+export function fillMinuteTrend(
+  points: TrendPoint[],
+  now = new Date(),
+  clientIds: readonly AgentClientId[] = agentClientIds,
+): TrendPoint[] {
   if (points.length === 0) return [];
 
+  const allIds = Array.from(
+    new Set<AgentClientId>([
+      ...clientIds,
+      ...points.flatMap((point) => Object.keys(point.tokensByClient)),
+    ]),
+  );
   const byMinute = new Map(points.map((point) => [point.date, point]));
   const start = new Date(now);
   start.setHours(0, 0, 0, 0);
@@ -388,8 +392,8 @@ export function fillMinuteTrend(points: TrendPoint[], now = new Date()): TrendPo
         date,
         tokens: 0,
         trendTokens: 0,
-        tokensByClient: emptyClientTokens(),
-        trendTokensByClient: emptyClientTokens(),
+        tokensByClient: emptyClientTokens(allIds),
+        trendTokensByClient: emptyClientTokens(allIds),
         costMicrousd: 0,
       },
     );
@@ -412,15 +416,21 @@ export function smoothMinuteTrend(points: TrendPoint[], sigmaMinutes = 4): Trend
     }));
   }
 
+  const allIds = Array.from(
+    new Set<AgentClientId>([
+      ...agentClientIds,
+      ...points.flatMap((point) => Object.keys(point.tokensByClient)),
+    ]),
+  );
   const smoothedTotal = smoothValues(
     points.map((point) => point.tokens),
     sigmaMinutes,
   );
   const smoothedByClient = Object.fromEntries(
-    agentClientIds.map((client) => [
+    allIds.map((client) => [
       client,
       smoothValues(
-        points.map((point) => point.tokensByClient[client]),
+        points.map((point) => point.tokensByClient[client] ?? 0),
         sigmaMinutes,
       ),
     ]),
@@ -430,7 +440,7 @@ export function smoothMinuteTrend(points: TrendPoint[], sigmaMinutes = 4): Trend
     ...point,
     trendTokens: smoothedTotal[index] ?? 0,
     trendTokensByClient: Object.fromEntries(
-      agentClientIds.map((client) => [client, smoothedByClient[client][index] ?? 0]),
+      allIds.map((client) => [client, smoothedByClient[client]?.[index] ?? 0]),
     ) as ClientTokenBreakdown,
   }));
 }
@@ -455,8 +465,10 @@ function smoothValues(values: number[], sigmaMinutes: number): number[] {
   return smoothed.map((tokens) => tokens * areaCorrection);
 }
 
-function emptyClientTokens(): ClientTokenBreakdown {
-  return { opencode: 0, pi: 0, 'claude-code': 0, codex: 0, 'deepseek-harness': 0, antigravity: 0 };
+function emptyClientTokens(
+  clientIds: readonly AgentClientId[] = agentClientIds,
+): ClientTokenBreakdown {
+  return Object.fromEntries(clientIds.map((client) => [client, 0]));
 }
 
 function localMinuteKey(date: Date): string {

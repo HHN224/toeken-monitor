@@ -1,8 +1,16 @@
 import { contextBridge, ipcRenderer } from 'electron';
 
 import {
+  AddCustomSourceInputSchema,
+  AgentClientIdSchema,
   BootstrapStateSchema,
+  PickSourcePathKindSchema,
+  PickSourcePathResultSchema,
+  type AddCustomSourceInput,
+  type AgentClientId,
   type BootstrapState,
+  type PickSourcePathKind,
+  type PickSourcePathResult,
   type UsageMonitorApi,
 } from '../shared/contracts';
 import {
@@ -51,6 +59,35 @@ const api: UsageMonitorApi = {
   async deleteImportedUsage(): Promise<DeleteResult> {
     const result: unknown = await ipcRenderer.invoke('usage:delete-imported');
     return DeleteResultSchema.parse(result);
+  },
+
+  async pickSourcePath(kind: PickSourcePathKind): Promise<PickSourcePathResult> {
+    const result: unknown = await ipcRenderer.invoke(
+      'sources:pick-path',
+      PickSourcePathKindSchema.parse(kind),
+    );
+    return PickSourcePathResultSchema.parse(result);
+  },
+
+  async addCustomSource(
+    input: AddCustomSourceInput,
+    range: RangePreset,
+  ): Promise<DashboardOverview> {
+    const result: unknown = await ipcRenderer.invoke(
+      'sources:add',
+      AddCustomSourceInputSchema.parse(input),
+      RangePresetSchema.parse(range),
+    );
+    return DashboardOverviewSchema.parse(result);
+  },
+
+  async removeCustomSource(id: AgentClientId, range: RangePreset): Promise<DashboardOverview> {
+    const result: unknown = await ipcRenderer.invoke(
+      'sources:remove',
+      AgentClientIdSchema.parse(id),
+      RangePresetSchema.parse(range),
+    );
+    return DashboardOverviewSchema.parse(result);
   },
 };
 

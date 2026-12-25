@@ -1,7 +1,7 @@
 import { readFile, readdir, stat } from 'node:fs/promises';
-import { extname, join, relative, sep } from 'node:path';
+import { basename, dirname, extname, join, relative, sep } from 'node:path';
 
-import type { AgentClientId } from '../../shared/contracts';
+import type { AgentClientId, SourceFormat } from '../../shared/contracts';
 import type { CollectorIssue, SourceUsageSample } from '../domain/source-usage';
 import { type IdentityHasher } from '../security/identity-hasher';
 import {
@@ -11,9 +11,10 @@ import {
 } from './antigravity';
 import { parseClaudeSession } from './claude';
 import { parseCodexSession } from './codex';
+import { parseGenericJsonlSession } from './generic-jsonl';
 import { parsePiSession } from './pi';
 
-type JsonDirectoryClient = Exclude<AgentClientId, 'opencode' | 'deepseek-harness'>;
+export type JsonDirectoryFormat = Exclude<SourceFormat, 'opencode-sqlite' | 'dsh-zstd'>;
 
 export interface JsonDirectoryCursor {
   version: 1;
@@ -28,15 +29,22 @@ export interface JsonDirectoryDelta {
 }
 
 export async function collectJsonDirectoryDelta(
-  client: JsonDirectoryClient,
+  client: AgentClientId,
   root: string,
   previous: JsonDirectoryCursor | null,
   hasher: IdentityHasher,
+  format?: JsonDirectoryFormat,
 ): Promise<JsonDirectoryDelta> {
-  const files =
-    client === 'antigravity'
+  const effectiveFormat = format ?? defaultFormatForClient(client);
+  const rootStats = await stat(root);
+  const isSingleFile = rootStats.isFile();
+  const baseDir = isSingleFile ? dirname(root) : root;
+  const files = isSingleFile
+    ? [root]
+    : effectiveFormat === 'antigravity-dir'
       ? await listAntigravityTranscripts(root)
       : await listSessionFiles(root);
+
   const samples: SourceUsageSample[] = [];
   const issues: CollectorIssue[] = [];
   const nextFiles: Record<string, string> = {};
@@ -44,7 +52,7 @@ export async function collectJsonDirectoryDelta(
   let workspaces: Map<string, string> | undefined;
 
   for (const file of files) {
-    const relativePath = relative(root, file);
+    const relativePath = isSingleFile ? basename(file) : relative(baseDir, file);
     const fileKey = hasher.hash('source-file', client, relativePath.replaceAll('\\', '/'));
     try {
       const fileStats = await stat(file);
@@ -56,10 +64,9 @@ export async function collectJsonDirectoryDelta(
 
       const text = await readFile(file, 'utf8');
       let result;
-      if (client === 'antigravity') {
+      if (effectiveFormat === 'antigravity-dir') {
         workspaces ??= readAntigravityWorkspaces(root);
         const sessionId = relativePath.slice(0, relativePath.indexOf(sep));
-        // Both transcript variants represent the same session and steps.
         result = parseAntigravitySession(
           text,
           join(root, sessionId),
@@ -67,9 +74,15 @@ export async function collectJsonDirectoryDelta(
           workspaces.get(sessionId) ?? null,
         );
       } else {
-        result = parseClientFile(client, text, file);
+        result = parseFormatFile(client, effectiveFormat, text, file);
       }
-      samples.push(...result.samples);
+
+      // Ensure custom sources attribute samples to their registered client ID.
+      samples.push(
+        ...result.samples.map((sample) =>
+          sample.client === client ? sample : { ...sample, client },
+        ),
+      );
       issues.push(...result.issues);
       nextFiles[fileKey] = signature;
       scannedFiles += 1;
@@ -88,6 +101,14 @@ export async function collectJsonDirectoryDelta(
   return { samples, issues, cursor: { version: 1, files: nextFiles }, scannedFiles };
 }
 
+function defaultFormatForClient(client: AgentClientId): JsonDirectoryFormat {
+  if (client === 'antigravity') return 'antigravity-dir';
+  if (client === 'pi') return 'pi-jsonl';
+  if (client === 'claude-code') return 'claude-jsonl';
+  if (client === 'codex') return 'codex-jsonl';
+  return 'generic-jsonl';
+}
+
 async function listSessionFiles(root: string): Promise<string[]> {
   const output: string[] = [];
   const entries = await readdir(root, { withFileTypes: true });
@@ -104,12 +125,14 @@ async function listSessionFiles(root: string): Promise<string[]> {
   return output.sort();
 }
 
-function parseClientFile(
-  client: Exclude<JsonDirectoryClient, 'antigravity'>,
+function parseFormatFile(
+  client: AgentClientId,
+  format: Exclude<JsonDirectoryFormat, 'antigravity-dir'>,
   text: string,
   sourceLocator: string,
 ) {
-  if (client === 'pi') return parsePiSession(text, sourceLocator);
-  if (client === 'claude-code') return parseClaudeSession(text, sourceLocator);
-  return parseCodexSession(text, sourceLocator);
+  if (format === 'pi-jsonl') return parsePiSession(text, sourceLocator);
+  if (format === 'claude-jsonl') return parseClaudeSession(text, sourceLocator);
+  if (format === 'codex-jsonl') return parseCodexSession(text, sourceLocator);
+  return parseGenericJsonlSession(client, text, sourceLocator);
 }

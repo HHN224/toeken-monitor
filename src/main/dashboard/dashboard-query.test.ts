@@ -77,9 +77,9 @@ describe('DashboardQuery', () => {
     expect(farLeft.trendTokens).toBeGreaterThan(0);
     expect(nearLeft.trendTokens).toBeCloseTo(nearRight.trendTokens, 10);
     expect(result.reduce((sum, point) => sum + point.trendTokens, 0)).toBeCloseTo(120, 8);
-    expect(result.reduce((sum, point) => sum + point.trendTokensByClient.codex, 0)).toBeCloseTo(
-      120,
-    );
+    expect(
+      result.reduce((sum, point) => sum + (point.trendTokensByClient.codex ?? 0), 0),
+    ).toBeCloseTo(120);
   });
 
   it('returns zeroed totals for a fresh empty database', () => {

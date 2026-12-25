@@ -3,7 +3,7 @@
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import type { BootstrapState } from '../../shared/contracts';
+import { builtinClients, type BootstrapState, type ClientDescriptor } from '../../shared/contracts';
 import type { DashboardOverview } from '../../shared/dashboard';
 import { App } from './App';
 
@@ -92,8 +92,33 @@ const overview: DashboardOverview = {
   recentSessions: [],
 };
 
+const agent: ClientDescriptor = {
+  id: 'custom-orbit',
+  label: 'Orbit',
+  format: 'codex-jsonl',
+  color: '#ffcf4a',
+  builtin: false,
+  displayLocation: '~/orbit/logs',
+};
+const withAgent: DashboardOverview = {
+  ...overview,
+  clients: [...builtinClients, agent],
+  collectors: [
+    ...overview.collectors,
+    {
+      id: agent.id,
+      availability: 'available',
+      lastSuccessfulSyncAt: overview.lastSuccessfulSyncAt,
+      message: null,
+    },
+  ],
+};
+
 describe('App', () => {
-  afterEach(cleanup);
+  afterEach(() => {
+    cleanup();
+    vi.restoreAllMocks();
+  });
   beforeEach(() => {
     localStorage.clear();
     window.usageMonitor = {
@@ -102,7 +127,67 @@ describe('App', () => {
       refresh: vi.fn().mockResolvedValue(overview),
       exportCsv: vi.fn().mockResolvedValue({ canceled: false, rows: 12, fileName: 'usage.csv' }),
       deleteImportedUsage: vi.fn().mockResolvedValue({ deletedUsageEvents: 12 }),
+      addCustomSource: vi.fn().mockResolvedValue(withAgent),
+      removeCustomSource: vi.fn().mockResolvedValue(overview),
     };
+  });
+
+  it('shows custom agents in the party and Collector health and removes only after confirmation', async () => {
+    vi.mocked(window.usageMonitor.getOverview).mockResolvedValue(withAgent);
+    const confirm = vi
+      .spyOn(window, 'confirm')
+      .mockReturnValueOnce(false)
+      .mockReturnValueOnce(true);
+    render(<App />);
+
+    const status = within(await screen.findByLabelText('Adventurer status'));
+    expect(await status.findByText('2/7 PARTY READY')).toBeInTheDocument();
+    expect(status.getByRole('img', { name: 'Orbit · available' })).toBeInTheDocument();
+    const health = within(
+      screen.getByRole('heading', { name: 'Collector health' }).closest('article')!,
+    );
+    expect(health.getByText('2/7 ready')).toBeInTheDocument();
+    expect(health.getByText('Orbit')).toContainElement(health.getByText('custom'));
+    expect(health.queryByRole('button', { name: 'Remove Codex' })).not.toBeInTheDocument();
+    const remove = health.getByRole('button', { name: 'Remove Orbit' });
+    fireEvent.click(remove);
+    expect(confirm).toHaveBeenCalledWith(expect.stringContaining('Orbit'));
+    expect(window.usageMonitor.removeCustomSource).not.toHaveBeenCalled();
+    fireEvent.click(remove);
+    expect(window.usageMonitor.removeCustomSource).toHaveBeenCalledWith(agent.id, 'today');
+    expect(await screen.findByText('1/6 PARTY READY')).toBeInTheDocument();
+    expect(remove).not.toBeInTheDocument();
+  });
+
+  it('submits the Add agent dialog and displays the synced agent', async () => {
+    render(<App />);
+    await screen.findByText('1/6 PARTY READY');
+    fireEvent.click(screen.getByRole('button', { name: 'Add agent' }));
+    const dialog = within(screen.getByRole('dialog', { name: 'Add custom agent source' }));
+    const submit = dialog.getByRole('button', { name: 'Add & Sync' });
+    expect(submit).toBeDisabled();
+    fireEvent.change(dialog.getByLabelText('Agent display name'), { target: { value: ' Orbit ' } });
+    const format = dialog.getByRole('combobox', { name: 'Log format' });
+    expect(format).toHaveValue('generic-jsonl');
+    fireEvent.change(format, { target: { value: agent.format } });
+    fireEvent.change(dialog.getByLabelText('Local log directory or file'), {
+      target: { value: ' ~/orbit/logs ' },
+    });
+    fireEvent.click(dialog.getByRole('button', { name: 'Select color #ffcf4a' }));
+    fireEvent.click(submit);
+
+    expect(window.usageMonitor.addCustomSource).toHaveBeenCalledWith(
+      {
+        label: agent.label,
+        format: agent.format,
+        location: agent.displayLocation,
+        color: agent.color,
+      },
+      'today',
+    );
+    expect(await screen.findByText('2/7 PARTY READY')).toBeInTheDocument();
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Remove Orbit' })).toBeEnabled();
   });
 
   it('renders validated dashboard data from the restricted preload API', async () => {

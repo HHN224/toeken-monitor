@@ -1,11 +1,13 @@
 import { describe, expect, it } from 'vitest';
 
 import type { WorkspaceAttribution } from '../attribution/project-resolver';
+import { SourceRegistry } from '../collectors/source-registry';
 import { CursorRepository } from '../database/cursor-repository';
 import { openMonitorDatabase } from '../database/connection';
 import { UsageRepository } from '../database/usage-repository';
 import type { SourceUsageSample } from '../domain/source-usage';
 import { knownTokens, notApplicableTokens } from '../domain/token-normalization';
+import { PricingService } from '../pricing/pricing-service';
 import { IdentityHasher } from '../security/identity-hasher';
 import { DataManagementService } from './data-management-service';
 
@@ -24,33 +26,50 @@ describe('DataManagementService', () => {
     database.close();
   });
 
-  it('deletes archived usage while retaining ingestion cursors', () => {
+  it('clears imported usage and attribution while retaining registrations and cursors', () => {
     const database = openMonitorDatabase(':memory:');
+    const registry = new SourceRegistry(database, 'C:/Users/test');
+    const custom = registry.addCustomSource({
+      label: 'My Agent',
+      format: 'generic-jsonl',
+      location: '~/logs',
+      color: '#5eead4',
+    });
     seedUsage(database);
-    new CursorRepository(database).write('codex', 'source-hash', { offset: 42 });
+    seedUsage(database, custom.id);
+    new PricingService(database).applyCatalog();
+    const tables = ['usage_event', 'workspace', 'project', 'observed_model', 'model_mapping'];
+    const counts = () =>
+      tables.map(
+        (table) => database.prepare(`SELECT COUNT(*) AS count FROM ${table}`).get()?.count,
+      );
+    expect(counts()).toEqual([2, 1, 1, 1, 1]);
+    const cursors = new CursorRepository(database);
+    cursors.write('codex', 'source-hash', { offset: 42 });
+    cursors.write(custom.id, 'custom-hash', { offset: 17 });
 
     const result = new DataManagementService(database).deleteImportedUsage();
 
-    expect(result.deletedUsageEvents).toBe(1);
-    expect(database.prepare('SELECT COUNT(*) AS count FROM usage_event').get()).toMatchObject({
-      count: 0,
-    });
-    expect(new CursorRepository(database).read('codex', 'source-hash')).toEqual({ offset: 42 });
+    expect(result.deletedUsageEvents).toBe(2);
+    expect(counts()).toEqual([0, 0, 0, 0, 0]);
+    expect(registry.listCustomSources()).toEqual([custom]);
+    expect(cursors.read('codex', 'source-hash')).toEqual({ offset: 42 });
+    expect(cursors.read(custom.id, 'custom-hash')).toEqual({ offset: 17 });
     database.close();
   });
 });
 
-function seedUsage(database: ReturnType<typeof openMonitorDatabase>): void {
+function seedUsage(database: ReturnType<typeof openMonitorDatabase>, client = 'codex'): void {
   const repository = new UsageRepository(database, new IdentityHasher(Buffer.alloc(32, 3)));
   const sample: SourceUsageSample = {
-    client: 'codex',
+    client,
     sourceLocator: 'synthetic.jsonl',
     sourceRecordId: 'record',
     sourceSessionId: 'session',
     occurredAtUtc: new Date().toISOString(),
     workspacePath: 'C:\\synthetic',
     observedProvider: 'openai',
-    observedModel: 'gpt-test',
+    observedModel: 'gpt-5.5',
     tokenObservation: {
       input: knownTokens(100),
       inputIncludesCacheRead: true,

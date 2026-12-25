@@ -30,7 +30,8 @@ A private, Windows-first desktop dashboard for tracking local AI-agent token usa
 
 Personal Usage Monitor reads **metadata only** from your local AI coding agents (timestamps, token categories, model/provider IDs, and project attribution) — never copying prompts, replies, code, or tool output. Everything stays in a local SQLite database and is priced with a versioned API-equivalent catalog so you can compare consumption across tools honestly.
 
-- **Pixel RPG HUD & Classic Themes**: 8-bit/16-bit RPG dashboard with custom 16×16 class emblems for all six agent clients, Adventurer Level & EXP bar, Token Loot breakdown, stepped trend chart, CRT scanlines toggle, and 1-click Classic theme switch.
+- **Extensible Agent Sources (`+ Add agent`)**: Ships with 6 built-in collectors and lets you add unlimited custom AI coding agents right from the dashboard (Universal JSONL auto-detector plus all built-in log formats).
+- **Pixel RPG HUD & Classic Themes**: 8-bit/16-bit RPG dashboard with custom 16×16 class emblems (including custom-colored plug emblems for user-added agents), Adventurer Level & EXP bar, Token Loot breakdown, stepped trend chart, CRT scanlines toggle, and 1-click Classic theme switch.
 - **Compact HUD Mode**: Collapse into a slim status strip (`HUD` / `FULL`) built to sit next to your IDE.
 - **Read-Only & Local**: Never modifies agent logs; supports one-click CSV export and local data purge.
 

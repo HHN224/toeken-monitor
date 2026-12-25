@@ -10,9 +10,12 @@ import {
   Database,
   Download,
   FolderGit2,
+  FolderOpen,
+  Plus,
   RefreshCw,
   Sparkles,
   Trash2,
+  X,
 } from 'lucide-react';
 import {
   type ActiveDotProps,
@@ -25,7 +28,13 @@ import {
   YAxis,
 } from 'recharts';
 
-import { agentClientIds, type AgentClientId, type BootstrapState } from '../../shared/contracts';
+import {
+  builtinClients,
+  type AgentClientId,
+  type BootstrapState,
+  type ClientDescriptor,
+  type SourceFormat,
+} from '../../shared/contracts';
 import type {
   DashboardOverview,
   RangePreset,
@@ -41,6 +50,22 @@ const ranges: Array<{ id: RangePreset; label: string }> = [
   { id: '7d', label: '7 days' },
   { id: '30d', label: '30 days' },
   { id: 'all', label: 'All time' },
+];
+
+const customColorSwatches = ['#5eead4', '#ffcf4a', '#ff7b9c', '#7dd3fc', '#c084fc', '#a3e635'];
+
+const sourceFormatOptions: Array<{
+  value: SourceFormat;
+  label: string;
+  kind: 'directory' | 'file';
+}> = [
+  { value: 'generic-jsonl', label: 'Universal JSONL (Auto-detect)', kind: 'directory' },
+  { value: 'codex-jsonl', label: 'Codex JSONL', kind: 'directory' },
+  { value: 'claude-jsonl', label: 'Claude Code JSONL', kind: 'directory' },
+  { value: 'pi-jsonl', label: 'Pi Agent JSONL', kind: 'directory' },
+  { value: 'antigravity-dir', label: 'Antigravity Sessions', kind: 'directory' },
+  { value: 'dsh-zstd', label: 'DeepSeek Harness (.zstd)', kind: 'directory' },
+  { value: 'opencode-sqlite', label: 'OpenCode SQLite (.db)', kind: 'file' },
 ];
 
 type RankingMode = 'client' | 'project' | 'model';
@@ -87,10 +112,15 @@ export function App(): React.JSX.Element {
   const [ranking, setRanking] = useState<RankingMode>('client');
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [workingAction, setWorkingAction] = useState<'export' | 'delete' | null>(null);
+  const [workingAction, setWorkingAction] = useState<'export' | 'delete' | 'source' | null>(null);
   const [message, setMessage] = useState<string | null>(null);
   const [splitTrend, setSplitTrend] = useState(false);
   const [cacheMode, setCacheMode] = useState<CacheMode>('client');
+  const [addModalOpen, setAddModalOpen] = useState(false);
+  const [sourceLabel, setSourceLabel] = useState('');
+  const [sourceFormat, setSourceFormat] = useState<SourceFormat>('generic-jsonl');
+  const [sourceLocation, setSourceLocation] = useState('');
+  const [sourceColor, setSourceColor] = useState(customColorSwatches[0]);
 
   useEffect(() => {
     let active = true;
@@ -121,13 +151,34 @@ export function App(): React.JSX.Element {
     };
   }, [range]);
 
+  const clients: readonly ClientDescriptor[] = useMemo(
+    () =>
+      overview?.clients && overview.clients.length > 0
+        ? overview.clients
+        : bootstrap?.clients && bootstrap.clients.length > 0
+          ? bootstrap.clients
+          : builtinClients,
+    [bootstrap?.clients, overview?.clients],
+  );
+
+  const clientMeta = useMemo(() => {
+    const map = new Map<AgentClientId, ClientDescriptor>();
+    for (const client of clients) map.set(client.id, client);
+    return map;
+  }, [clients]);
+
+  const labelOf = (id: AgentClientId): string =>
+    clientMeta.get(id)?.label ?? clientLabels[id] ?? id;
+  const colorOf = (id: AgentClientId): string =>
+    clientMeta.get(id)?.color ?? clientColors[id] ?? '#5eead4';
+
   const rankingRows = useMemo(() => {
     if (!overview) return [];
     if (ranking === 'client') {
       return overview.byClient.map((row) => ({
         id: row.id,
         client: row.id,
-        name: clientLabels[row.id],
+        name: clientMeta.get(row.id)?.label ?? clientLabels[row.id] ?? row.id,
         detail: `${formatInteger(row.events)} responses`,
         tokens: row.tokens,
         costMicrousd: row.costMicrousd,
@@ -138,14 +189,14 @@ export function App(): React.JSX.Element {
       client: null,
       detail: row.detail ?? `${formatInteger(row.events)} responses`,
     }));
-  }, [overview, ranking]);
+  }, [overview, ranking, clientMeta]);
 
   const cacheRows = useMemo(() => {
     if (!overview) return [];
     if (cacheMode === 'client') {
       return overview.cacheEfficiency.byClient.map((row) => ({
         key: row.id,
-        name: clientLabels[row.id],
+        name: clientMeta.get(row.id)?.label ?? clientLabels[row.id] ?? row.id,
         detail: `${formatInteger(row.measuredEvents)} measured responses`,
         cacheReadTokens: row.cacheReadTokens,
         uncachedInputTokens: row.uncachedInputTokens,
@@ -154,11 +205,16 @@ export function App(): React.JSX.Element {
     return overview.cacheEfficiency.byModel.map((row) => ({
       key: `${row.client}:${row.id}`,
       name: row.name,
-      detail: [clientLabels[row.client], row.provider].filter(Boolean).join(' · '),
+      detail: [
+        clientMeta.get(row.client)?.label ?? clientLabels[row.client] ?? row.client,
+        row.provider,
+      ]
+        .filter(Boolean)
+        .join(' · '),
       cacheReadTokens: row.cacheReadTokens,
       uncachedInputTokens: row.uncachedInputTokens,
     }));
-  }, [cacheMode, overview]);
+  }, [cacheMode, overview, clientMeta]);
 
   async function refresh(): Promise<void> {
     setRefreshing(true);
@@ -210,6 +266,72 @@ export function App(): React.JSX.Element {
     }
   }
 
+  async function pickSourcePath(kind: 'directory' | 'file'): Promise<void> {
+    if (!window.usageMonitor.pickSourcePath) return;
+    try {
+      const picked = await window.usageMonitor.pickSourcePath(kind);
+      if (!picked.canceled && picked.path) setSourceLocation(picked.path);
+    } catch (cause) {
+      setError(errorMessage(cause));
+    }
+  }
+
+  async function submitCustomSource(event: React.FormEvent): Promise<void> {
+    event.preventDefault();
+    if (!window.usageMonitor.addCustomSource) return;
+    const trimmedLabel = sourceLabel.trim();
+    const trimmedLocation = sourceLocation.trim();
+    if (!trimmedLabel || !trimmedLocation) return;
+    setWorkingAction('source');
+    setError(null);
+    setMessage(null);
+    try {
+      const next = await window.usageMonitor.addCustomSource(
+        {
+          label: trimmedLabel,
+          format: sourceFormat,
+          location: trimmedLocation,
+          color: sourceColor ?? '#5eead4',
+        },
+        range,
+      );
+      setOverview(next);
+      setBootstrap(await window.usageMonitor.getBootstrapState());
+      setAddModalOpen(false);
+      setSourceLabel('');
+      setSourceLocation('');
+      setMessage(`Added agent source "${trimmedLabel}".`);
+    } catch (cause) {
+      setError(errorMessage(cause));
+    } finally {
+      setWorkingAction(null);
+    }
+  }
+
+  async function removeCustomSource(id: AgentClientId, label: string): Promise<void> {
+    if (!window.usageMonitor.removeCustomSource) return;
+    if (
+      !window.confirm(
+        `Remove custom agent source "${label}"? Historical usage events remain local.`,
+      )
+    ) {
+      return;
+    }
+    setWorkingAction('source');
+    setError(null);
+    setMessage(null);
+    try {
+      const next = await window.usageMonitor.removeCustomSource(id, range);
+      setOverview(next);
+      setBootstrap(await window.usageMonitor.getBootstrapState());
+      setMessage(`Removed agent source "${label}".`);
+    } catch (cause) {
+      setError(errorMessage(cause));
+    } finally {
+      setWorkingAction(null);
+    }
+  }
+
   const normalizationCoverage = overview
     ? ratio(overview.totals.normalizedEvents, overview.totals.events)
     : 0;
@@ -218,9 +340,17 @@ export function App(): React.JSX.Element {
     : 0;
   const minuteTrend = overview?.trendGranularity === 'minute';
   const activeTrendBuckets = overview?.trend.filter((point) => point.tokens > 0).length ?? 0;
-  const visibleTrendClients = agentClientIds.filter((client) =>
-    overview?.byClient.some((row) => row.id === client && row.tokens > 0),
-  );
+  const visibleTrendClients = useMemo(() => {
+    if (!overview) return [] as AgentClientId[];
+    const activeIds = new Set(
+      overview.byClient.filter((row) => row.tokens > 0).map((row) => row.id),
+    );
+    const ordered = clients.map((client) => client.id).filter((id) => activeIds.has(id));
+    for (const id of activeIds) {
+      if (!ordered.includes(id)) ordered.push(id);
+    }
+    return ordered;
+  }, [clients, overview]);
   const overallCacheRate = overview
     ? cacheHitRatio(
         overview.cacheEfficiency.cacheReadTokens,
@@ -322,6 +452,7 @@ export function App(): React.JSX.Element {
         <StatusBanner
           tokens={overview?.totals.normalizedTokens ?? 0}
           collectors={collectors}
+          clients={clients}
           compact={compact}
         />
       ) : (
@@ -430,8 +561,8 @@ export function App(): React.JSX.Element {
                 <div className="trend-legend">
                   {visibleTrendClients.map((client) => (
                     <span key={client}>
-                      <i style={{ backgroundColor: clientColors[client] }} />
-                      {clientLabels[client]}
+                      <i style={{ backgroundColor: colorOf(client) }} />
+                      {labelOf(client)}
                     </span>
                   ))}
                 </div>
@@ -491,8 +622,8 @@ export function App(): React.JSX.Element {
                             fill="transparent"
                             isAnimationActive={false}
                             key={client}
-                            name={clientLabels[client]}
-                            stroke={clientColors[client]}
+                            name={labelOf(client)}
+                            stroke={colorOf(client)}
                             strokeWidth={2}
                             type={pixel ? 'stepAfter' : 'monotone'}
                           />
@@ -623,7 +754,7 @@ export function App(): React.JSX.Element {
                           <span
                             style={{
                               width: `${ratio(row.tokens, maxTokens) * 100}%`,
-                              backgroundColor: row.client ? clientColors[row.client] : undefined,
+                              backgroundColor: row.client ? colorOf(row.client) : undefined,
                             }}
                           />
                         </div>
@@ -644,36 +775,75 @@ export function App(): React.JSX.Element {
             </article>
 
             <article className="panel collector-panel">
-              <PanelHeading eyebrow="Local sources" title="Collector health">
-                <span className="status-chip">
-                  {collectors.filter((item) => item.availability === 'available').length}/
-                  {agentClientIds.length} ready
-                </span>
+              <PanelHeading eyebrow="Extensible sources" title="Collector health">
+                <div className="collector-heading-actions">
+                  <span className="status-chip">
+                    {collectors.filter((item) => item.availability === 'available').length}/
+                    {clients.length} ready
+                  </span>
+                  {window.usageMonitor.addCustomSource && (
+                    <button
+                      className="add-source-button"
+                      disabled={workingAction !== null}
+                      onClick={() => setAddModalOpen(true)}
+                      type="button"
+                    >
+                      <Plus size={13} />
+                      Add agent
+                    </button>
+                  )}
+                </div>
               </PanelHeading>
               <div className="collector-list">
-                {collectors.map((collector) => (
-                  <div className="collector-row" key={collector.id}>
-                    <div className="client-icon">
-                      {pixel ? (
-                        <PixelIcon name={collector.id} size={32} />
-                      ) : (
-                        clientLabels[collector.id].slice(0, 1)
-                      )}
+                {collectors.map((collector) => {
+                  const meta = clientMeta.get(collector.id);
+                  const displayName = labelOf(collector.id);
+                  const isCustom = meta ? !meta.builtin : false;
+                  return (
+                    <div className="collector-row" key={collector.id}>
+                      <div className="client-icon">
+                        {pixel ? (
+                          <PixelIcon
+                            name={collector.id}
+                            size={32}
+                            accentColor={colorOf(collector.id)}
+                          />
+                        ) : (
+                          displayName.slice(0, 1)
+                        )}
+                      </div>
+                      <div className="collector-copy">
+                        <strong>
+                          {displayName}
+                          {isCustom ? <em className="custom-tag">custom</em> : null}
+                        </strong>
+                        <span>
+                          {collector.message ?? syncLabel(collector.lastSuccessfulSyncAt)}
+                        </span>
+                      </div>
+                      <span className={`collector-state state-${collector.availability}`}>
+                        {collector.availability === 'available' ? (
+                          <Check size={12} />
+                        ) : (
+                          <AlertCircle size={12} />
+                        )}
+                        {collector.availability}
+                      </span>
+                      {isCustom && window.usageMonitor.removeCustomSource ? (
+                        <button
+                          aria-label={`Remove ${displayName}`}
+                          className="remove-source-button"
+                          disabled={workingAction !== null}
+                          onClick={() => void removeCustomSource(collector.id, displayName)}
+                          title={`Remove ${displayName}`}
+                          type="button"
+                        >
+                          <X size={13} />
+                        </button>
+                      ) : null}
                     </div>
-                    <div className="collector-copy">
-                      <strong>{clientLabels[collector.id]}</strong>
-                      <span>{collector.message ?? syncLabel(collector.lastSuccessfulSyncAt)}</span>
-                    </div>
-                    <span className={`collector-state state-${collector.availability}`}>
-                      {collector.availability === 'available' ? (
-                        <Check size={12} />
-                      ) : (
-                        <AlertCircle size={12} />
-                      )}
-                      {collector.availability}
-                    </span>
-                  </div>
-                ))}
+                  );
+                })}
               </div>
             </article>
 
@@ -684,7 +854,11 @@ export function App(): React.JSX.Element {
                   <div className="session-row" key={`${session.client}:${session.id}`}>
                     <div className="session-icon">
                       {pixel ? (
-                        <PixelIcon name={session.client} size={32} />
+                        <PixelIcon
+                          name={session.client}
+                          size={32}
+                          accentColor={colorOf(session.client)}
+                        />
                       ) : session.project ? (
                         <FolderGit2 size={15} />
                       ) : (
@@ -692,7 +866,7 @@ export function App(): React.JSX.Element {
                       )}
                     </div>
                     <div className="session-copy">
-                      <strong>{session.project ?? clientLabels[session.client]}</strong>
+                      <strong>{session.project ?? labelOf(session.client)}</strong>
                       <span>
                         {session.model ?? 'Unknown model'} · {formatInteger(session.events)}{' '}
                         responses
@@ -711,6 +885,128 @@ export function App(): React.JSX.Element {
               </div>
             </article>
           </section>
+
+          {addModalOpen ? (
+            <div
+              className="modal-backdrop"
+              role="dialog"
+              aria-modal="true"
+              aria-labelledby="add-agent-title"
+            >
+              <form className="source-modal" onSubmit={(event) => void submitCustomSource(event)}>
+                <div className="source-modal-head">
+                  <div>
+                    <p className="eyebrow">Extensible agent registry</p>
+                    <h3 id="add-agent-title">Add custom agent source</h3>
+                  </div>
+                  <button
+                    aria-label="Close dialog"
+                    className="modal-close"
+                    onClick={() => setAddModalOpen(false)}
+                    type="button"
+                  >
+                    <X size={16} />
+                  </button>
+                </div>
+
+                <label className="source-field">
+                  <span>Agent display name</span>
+                  <input
+                    maxLength={48}
+                    onChange={(event) => setSourceLabel(event.target.value)}
+                    placeholder="e.g. Cursor, Aider, Cline, My Agent"
+                    required
+                    type="text"
+                    value={sourceLabel}
+                  />
+                </label>
+
+                <label className="source-field">
+                  <span>Log format</span>
+                  <select
+                    onChange={(event) => setSourceFormat(event.target.value as SourceFormat)}
+                    value={sourceFormat}
+                  >
+                    {sourceFormatOptions.map((option) => (
+                      <option key={option.value} value={option.value}>
+                        {option.label}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+
+                <label className="source-field">
+                  <span>Local log directory or file</span>
+                  <div className="source-path-row">
+                    <input
+                      maxLength={512}
+                      onChange={(event) => setSourceLocation(event.target.value)}
+                      placeholder="~/.my-agent/sessions or C:\path\to\logs"
+                      required
+                      type="text"
+                      value={sourceLocation}
+                    />
+                    {window.usageMonitor.pickSourcePath ? (
+                      <button
+                        className="browse-button"
+                        onClick={() =>
+                          void pickSourcePath(
+                            sourceFormatOptions.find((o) => o.value === sourceFormat)?.kind ??
+                              'directory',
+                          )
+                        }
+                        type="button"
+                      >
+                        <FolderOpen size={14} />
+                        Browse
+                      </button>
+                    ) : null}
+                  </div>
+                </label>
+
+                <div className="source-field">
+                  <span>Accent color</span>
+                  <div className="swatch-row">
+                    {customColorSwatches.map((hex) => (
+                      <button
+                        aria-label={`Select color ${hex}`}
+                        aria-pressed={sourceColor === hex}
+                        className={sourceColor === hex ? 'swatch active' : 'swatch'}
+                        key={hex}
+                        onClick={() => setSourceColor(hex)}
+                        style={{ backgroundColor: hex }}
+                        type="button"
+                      />
+                    ))}
+                  </div>
+                </div>
+
+                <p className="source-privacy-note">
+                  Read-only local scan. Only allowlisted token metadata is imported — prompts and
+                  code are never stored.
+                </p>
+
+                <div className="source-modal-actions">
+                  <button
+                    className="action-button"
+                    onClick={() => setAddModalOpen(false)}
+                    type="button"
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    className="refresh-button"
+                    disabled={
+                      workingAction !== null || !sourceLabel.trim() || !sourceLocation.trim()
+                    }
+                    type="submit"
+                  >
+                    {workingAction === 'source' ? 'Syncing…' : 'Add & Sync'}
+                  </button>
+                </div>
+              </form>
+            </div>
+          ) : null}
 
           <footer>
             <div className="footer-status">
@@ -823,7 +1119,7 @@ function ChartTooltip({
                   <span>{point.name}</span>
                   <strong>{formatTokens(point.value)}</strong>
                   {granularity === 'minute' ? (
-                    <small>Actual: {formatTokens(point.payload.tokensByClient[client])}</small>
+                    <small>Actual: {formatTokens(point.payload.tokensByClient[client] ?? 0)}</small>
                   ) : null}
                 </div>
               );

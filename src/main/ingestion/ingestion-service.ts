@@ -9,6 +9,7 @@ import {
   type JsonDirectoryCursor,
 } from '../collectors/json-directory-delta';
 import { collectOpenCodeDelta, type OpenCodeCursor } from '../collectors/opencode-delta';
+import { SourceRegistry } from '../collectors/source-registry';
 import { CursorRepository } from '../database/cursor-repository';
 import { UsageRepository } from '../database/usage-repository';
 import type { SourceUsageSample } from '../domain/source-usage';
@@ -24,6 +25,7 @@ export class IngestionService {
   private readonly cursors: CursorRepository;
   private readonly usage: UsageRepository;
   private readonly projects: ProjectResolver;
+  private readonly sources: SourceRegistry;
   private activeRefresh: Promise<RefreshResult> | null = null;
 
   public constructor(
@@ -34,6 +36,7 @@ export class IngestionService {
     this.cursors = new CursorRepository(database);
     this.usage = new UsageRepository(database, hasher);
     this.projects = new ProjectResolver(hasher, homeDirectory);
+    this.sources = new SourceRegistry(database, homeDirectory);
   }
 
   public refresh(): Promise<RefreshResult> {
@@ -49,7 +52,8 @@ export class IngestionService {
     let insertedEvents = 0;
     let issueCount = 0;
 
-    for (const source of discoverSources(this.homeDirectory)) {
+    const customSources = this.sources.listCustomSources();
+    for (const source of discoverSources(this.homeDirectory, customSources)) {
       const locationHash = this.hasher.hash('source-location', source.client, source.location);
       if (!source.available) {
         const status = this.status(source.client, 'missing', null, 'Local source was not found.');
@@ -61,17 +65,21 @@ export class IngestionService {
       try {
         let samples: SourceUsageSample[];
         let issues: number;
-        if (source.client === 'opencode') {
+        if (source.format === 'opencode-sqlite') {
           const previous = this.cursors.read<OpenCodeCursor>(source.client, locationHash);
           const delta = collectOpenCodeDelta(source.location, previous);
-          samples = delta.samples;
+          samples = delta.samples.map((sample) =>
+            sample.client === source.client ? sample : { ...sample, client: source.client },
+          );
           issues = delta.issues.length;
           insertedEvents += await this.persistSamples(samples);
           this.cursors.write(source.client, locationHash, delta.cursor);
-        } else if (source.client === 'deepseek-harness') {
+        } else if (source.format === 'dsh-zstd') {
           const previous = this.cursors.read<DshDirectoryCursor>(source.client, locationHash);
           const delta = await collectDshDelta(source.location, previous, this.hasher);
-          samples = delta.samples;
+          samples = delta.samples.map((sample) =>
+            sample.client === source.client ? sample : { ...sample, client: source.client },
+          );
           issues = delta.issues.length;
           insertedEvents += await this.persistSamples(samples);
           this.cursors.write(source.client, locationHash, delta.cursor);
@@ -82,6 +90,7 @@ export class IngestionService {
             source.location,
             previous,
             this.hasher,
+            source.format,
           );
           samples = delta.samples;
           issues = delta.issues.length;

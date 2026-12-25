@@ -633,3 +633,69 @@
     }
   }
 }
+
+/* Pixel RPG Theme: Extensible Agent Modal & Controls */
+:root[data-theme='pixel'] .add-source-button {
+  border-radius: 0;
+  border: 2px solid var(--px-frame-light);
+  background: #252040;
+  color: var(--px-gold);
+  box-shadow:
+    inset 2px 2px 0 rgb(255 255 255 / 14%),
+    inset -2px -2px 0 rgb(0 0 0 / 45%),
+    3px 3px 0 var(--px-frame-outer);
+  text-transform: uppercase;
+  font-size: 11px;
+  letter-spacing: 0.04em;
+}
+
+:root[data-theme='pixel'] .add-source-button:hover {
+  background: #332c59;
+}
+
+:root[data-theme='pixel'] .custom-tag {
+  border-radius: 0;
+  background: #1a3335;
+  color: var(--px-hp);
+  border: 1px solid var(--px-hp);
+}
+
+:root[data-theme='pixel'] .modal-backdrop {
+  backdrop-filter: none;
+  background: rgb(7 5 13 / 82%);
+}
+
+:root[data-theme='pixel'] .source-modal {
+  border-radius: 0;
+  border: 0;
+  background: var(--px-panel);
+  color: var(--px-ink);
+  box-shadow:
+    0 -3px 0 0 var(--px-frame-light),
+    0 3px 0 0 var(--px-frame-light),
+    -3px 0 0 0 var(--px-frame-light),
+    3px 0 0 0 var(--px-frame-light),
+    0 0 0 3px var(--px-frame-outer),
+    8px 8px 0 0 rgb(7 5 13 / 92%);
+}
+
+:root[data-theme='pixel'] .source-field input,
+:root[data-theme='pixel'] .source-field select,
+:root[data-theme='pixel'] .browse-button,
+:root[data-theme='pixel'] .modal-close,
+:root[data-theme='pixel'] .swatch {
+  border-radius: 0;
+  border: 2px solid var(--px-frame-inner);
+  background: #120f1e;
+  color: var(--px-ink);
+}
+
+:root[data-theme='pixel'] .swatch.active {
+  border-color: var(--px-frame-light);
+  box-shadow: 0 0 0 2px var(--px-frame-outer);
+}
+
+:root[data-theme='pixel'] .party-members {
+  flex-wrap: wrap;
+  justify-content: flex-end;
+}

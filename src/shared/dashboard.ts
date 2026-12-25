@@ -1,6 +1,6 @@
 import { z } from 'zod';
 
-import { AgentClientIdSchema, CollectorStatusSchema } from './contracts';
+import { AgentClientIdSchema, ClientDescriptorSchema, CollectorStatusSchema } from './contracts';
 
 export const RangePresetSchema = z.enum(['today', '7d', '30d', 'all']);
 export type RangePreset = z.infer<typeof RangePresetSchema>;
@@ -63,14 +63,7 @@ export const NamedBreakdownRowSchema = z.object({
 });
 export type NamedBreakdownRow = z.infer<typeof NamedBreakdownRowSchema>;
 
-export const ClientTokenBreakdownSchema = z.object({
-  opencode: z.number().nonnegative(),
-  pi: z.number().nonnegative(),
-  'claude-code': z.number().nonnegative(),
-  codex: z.number().nonnegative(),
-  'deepseek-harness': z.number().nonnegative(),
-  antigravity: z.number().nonnegative(),
-});
+export const ClientTokenBreakdownSchema = z.record(AgentClientIdSchema, z.number().nonnegative());
 export type ClientTokenBreakdown = z.infer<typeof ClientTokenBreakdownSchema>;
 
 export const TrendPointSchema = z.object({
@@ -99,6 +92,7 @@ export const DashboardOverviewSchema = z.object({
   timeZone: z.string(),
   generatedAt: z.string().datetime(),
   lastSuccessfulSyncAt: z.string().datetime().nullable(),
+  clients: z.array(ClientDescriptorSchema).optional(),
   totals: z.object({
     events: z.number().int().nonnegative(),
     normalizedEvents: z.number().int().nonnegative(),

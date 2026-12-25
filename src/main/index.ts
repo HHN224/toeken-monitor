@@ -4,10 +4,17 @@ import { basename, join } from 'node:path';
 
 import { app, BrowserWindow, dialog, ipcMain, protocol, session } from 'electron';
 
-import { BootstrapStateSchema } from '../shared/contracts';
+import {
+  AddCustomSourceInputSchema,
+  AgentClientIdSchema,
+  BootstrapStateSchema,
+  PickSourcePathKindSchema,
+  PickSourcePathResultSchema,
+} from '../shared/contracts';
 import { DeleteResultSchema, ExportResultSchema } from '../shared/data-management';
 import { DashboardOverviewSchema, RangePresetSchema } from '../shared/dashboard';
 import { ApplicationRuntime } from './application-runtime';
+import { displayPath, isLocalWorkspace } from './security/privacy';
 import { rendererPage, secureSession } from './security/renderer-policy';
 
 protocol.registerSchemesAsPrivileged([
@@ -19,8 +26,8 @@ let mainWindow: BrowserWindow | null = null;
 let runtime: ApplicationRuntime | null = null;
 let stopping = false;
 
-function handle(channel: string, action: (value: unknown) => unknown): void {
-  ipcMain.handle(channel, async (event, value: unknown) => {
+function handle(channel: string, action: (...args: unknown[]) => unknown): void {
+  ipcMain.handle(channel, async (event, ...args: unknown[]) => {
     const frame = event.senderFrame;
     if (
       !mainWindow ||
@@ -32,7 +39,7 @@ function handle(channel: string, action: (value: unknown) => unknown): void {
       throw new Error('Untrusted renderer.');
     }
     try {
-      return await action(value);
+      return await action(...args);
     } catch {
       // Electron logs rejected handler errors and forwards their messages to the renderer.
       throw new Error('Local usage operation failed.');
@@ -78,6 +85,35 @@ function registerIpcHandlers(application: ApplicationRuntime): void {
   handle('usage:delete-imported', async () =>
     DeleteResultSchema.parse(await application.deleteImportedUsage()),
   );
+  handle('sources:pick-path', async (kind: unknown) => {
+    const parsedKind = PickSourcePathKindSchema.parse(kind);
+    const result = await dialog.showOpenDialog({
+      title:
+        parsedKind === 'directory'
+          ? 'Select agent session directory'
+          : 'Select agent session log or SQLite file',
+      properties: [parsedKind === 'directory' ? 'openDirectory' : 'openFile'],
+    });
+    const selected = result.canceled ? null : (result.filePaths[0] ?? null);
+    if (!selected || !isLocalWorkspace(selected)) {
+      return PickSourcePathResultSchema.parse({ canceled: true, path: null, displayPath: null });
+    }
+    return PickSourcePathResultSchema.parse({
+      canceled: false,
+      path: selected,
+      displayPath: displayPath(selected, homedir()),
+    });
+  });
+  handle('sources:add', async (input: unknown, range: unknown) => {
+    const parsedInput = AddCustomSourceInputSchema.parse(input);
+    const preset = RangePresetSchema.parse(range);
+    return DashboardOverviewSchema.parse(await application.addCustomSource(parsedInput, preset));
+  });
+  handle('sources:remove', async (id: unknown, range: unknown) => {
+    const parsedId = AgentClientIdSchema.parse(id);
+    const preset = RangePresetSchema.parse(range);
+    return DashboardOverviewSchema.parse(await application.removeCustomSource(parsedId, preset));
+  });
 }
 
 function createWindow(): BrowserWindow {
