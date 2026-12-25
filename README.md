@@ -5,6 +5,7 @@
 A private, Windows-first desktop dashboard for tracking local AI-agent token usage, cache efficiency, and API-equivalent cost — with switchable **Pixel RPG HUD** and **Classic** themes.
 
 [![CI](https://img.shields.io/github/actions/workflow/status/HHN224/toeken-monitor/ci.yml?style=for-the-badge&label=CI)](https://github.com/HHN224/toeken-monitor/actions)
+[![GitHub Release](https://img.shields.io/github/v/release/HHN224/toeken-monitor?style=for-the-badge&sort=date)](https://github.com/HHN224/toeken-monitor/releases/latest)
 [![Electron 43](https://img.shields.io/badge/Electron-43-47848F?style=for-the-badge&logo=electron&logoColor=white)](https://www.electronjs.org/)
 [![React 19](https://img.shields.io/badge/React-19-20232A?style=for-the-badge&logo=react&logoColor=61DAFB)](https://react.dev/)
 [![TypeScript](https://img.shields.io/badge/TypeScript-Strict-3178C6?style=for-the-badge&logo=typescript&logoColor=white)](https://www.typescriptlang.org/)
@@ -46,6 +47,15 @@ Personal Usage Monitor reads **metadata only** from your local AI coding agents 
 | **OpenCode**                 | `~/.local/share/opencode/opencode.db`    |
 | **Pi Agent**                 | `~/.pi/agent/sessions`                   |
 
+## Download (Windows)
+
+Choose a Windows x64 build from the [latest GitHub Release](https://github.com/HHN224/toeken-monitor/releases/latest).
+
+- **Installer (`.exe`)** — Run the setup wizard to install the app and create shortcuts.
+- **Portable (`.zip`)** — Extract the entire archive and run `Personal Usage Monitor.exe`.
+
+These builds are unsigned, so Windows SmartScreen may prompt you on first launch. Before opening the download, compare its PowerShell `Get-FileHash` SHA-256 result with `SHA256SUMS.txt`.
+
 ## Quick Start
 
 Requires **Node.js 24+** and **pnpm 10+**.
@@ -54,7 +64,7 @@ Requires **Node.js 24+** and **pnpm 10+**.
 pnpm install
 pnpm dev             # launch Electron app in development
 pnpm verify          # lint + typecheck + vitest + electron-vite build
-pnpm package:win     # build Windows NSIS installer into release/
+pnpm package:win     # build Windows x64 NSIS installer and portable ZIP in release/
 ```
 
 ## Documentation
