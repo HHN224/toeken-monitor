@@ -1,5 +1,11 @@
 # Personal Usage Monitor
 
+<div align="center">
+
+[![CI](https://img.shields.io/github/actions/workflow/status/HHN224/toeken-monitor/ci.yml?style=for-the-badge&label=CI)](https://github.com/HHN224/toeken-monitor/actions/workflows/ci.yml)
+
+</div>
+
 A private, Windows-first desktop dashboard for your local AI-agent token usage. It reads only metadata — timestamps, token counts, model/provider identity, and project/workspace attribution — and never copies prompts, replies, code, or tool output.
 
 Supported Agent Clients:
