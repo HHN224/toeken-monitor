@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useState } from 'react';
 import {
   Activity,
   AlertCircle,
@@ -15,6 +15,7 @@ import {
   Trash2,
 } from 'lucide-react';
 import {
+  type ActiveDotProps,
   Area,
   AreaChart,
   CartesianGrid,
@@ -32,22 +33,8 @@ import type {
   TrendPoint,
 } from '../../shared/dashboard';
 
-const clientLabels: Record<AgentClientId, string> = {
-  opencode: 'OpenCode',
-  pi: 'Pi Agent',
-  'claude-code': 'Claude Code',
-  codex: 'Codex',
-  'deepseek-harness': 'DeepSeek Harness',
-  antigravity: 'Antigravity',
-};
-const clientColors: Record<AgentClientId, string> = {
-  opencode: '#55d6ae',
-  pi: '#f2b86b',
-  'claude-code': '#c78cff',
-  codex: '#8ba5ff',
-  'deepseek-harness': '#4dabf7',
-  antigravity: '#f47d99',
-};
+import { clientColors, PixelIcon } from './pixel-icons';
+import { ActivityStrip, clientLabels, StatusBanner, TokenLootBar } from './rpg-panels';
 
 const ranges: Array<{ id: RangePreset; label: string }> = [
   { id: 'today', label: 'Today' },
@@ -59,7 +46,41 @@ const ranges: Array<{ id: RangePreset; label: string }> = [
 type RankingMode = 'client' | 'project' | 'model';
 type CacheMode = 'client' | 'model';
 
+function usePreference(key: string, initial: string, alternate: string) {
+  const [value, setValue] = useState(() => {
+    try {
+      return localStorage.getItem(key) === alternate ? alternate : initial;
+    } catch {
+      return initial;
+    }
+  });
+  useEffect(() => {
+    try {
+      localStorage.setItem(key, value);
+    } catch {
+      // Keep the controls usable when storage is unavailable.
+    }
+  }, [key, value]);
+  return [value, () => setValue((current) => (current === initial ? alternate : initial))] as const;
+}
+
+function squareDot({ cx = 0, cy = 0, fill }: ActiveDotProps) {
+  return (
+    <rect x={cx - 4} y={cy - 4} width={8} height={8} fill={fill} stroke="#f5f2ff" strokeWidth={2} />
+  );
+}
+
 export function App(): React.JSX.Element {
+  const [theme, toggleTheme] = usePreference('usage-monitor:theme', 'pixel', 'classic');
+  const [crt, toggleCrt] = usePreference('usage-monitor:crt', 'on', 'off');
+  const [mode, toggleMode] = usePreference('usage-monitor:hud', 'full', 'hud');
+  const pixel = theme === 'pixel';
+  const compact = mode === 'hud';
+  useLayoutEffect(() => {
+    document.documentElement.dataset.theme = theme;
+    document.documentElement.dataset.crt = pixel ? crt : 'off';
+  }, [theme, pixel, crt]);
+
   const [bootstrap, setBootstrap] = useState<BootstrapState | null>(null);
   const [overview, setOverview] = useState<DashboardOverview | null>(null);
   const [range, setRange] = useState<RangePreset>('today');
@@ -105,6 +126,7 @@ export function App(): React.JSX.Element {
     if (ranking === 'client') {
       return overview.byClient.map((row) => ({
         id: row.id,
+        client: row.id,
         name: clientLabels[row.id],
         detail: `${formatInteger(row.events)} responses`,
         tokens: row.tokens,
@@ -113,6 +135,7 @@ export function App(): React.JSX.Element {
     }
     return (ranking === 'project' ? overview.byProject : overview.byModel).map((row) => ({
       ...row,
+      client: null,
       detail: row.detail ?? `${formatInteger(row.events)} responses`,
     }));
   }, [overview, ranking]);
@@ -205,16 +228,34 @@ export function App(): React.JSX.Element {
       )
     : null;
 
+  const collectors = overview?.collectors ?? bootstrap?.collectors ?? [];
+  const maxTokens = Math.max(0, ...rankingRows.slice(0, 8).map((row) => row.tokens));
+  const tick = { fill: pixel ? '#a49bc9' : '#75859b', fontSize: pixel ? 12 : 11 };
+  const activeDot = pixel ? squareDot : { r: 3, strokeWidth: 0 };
+
   return (
-    <main className="app-shell">
+    <main className={compact ? 'app-shell compact' : 'app-shell'}>
       <header className="topbar">
         <div className="brand">
           <div className="brand-mark">
-            <Sparkles size={18} strokeWidth={1.8} />
+            {pixel ? <PixelIcon name="mana" size={32} /> : <Sparkles size={18} strokeWidth={1.8} />}
           </div>
           <div>
-            <p className="eyebrow">Personal Usage Monitor</p>
-            <h1>Usage overview</h1>
+            {pixel ? (
+              <>
+                <h1>Personal Usage Monitor</h1>
+                {!compact && (
+                  <p className="period">
+                    {overview?.timeZone ?? 'Local time'} · v{bootstrap?.appVersion ?? '…'}
+                  </p>
+                )}
+              </>
+            ) : (
+              <>
+                <p className="eyebrow">Personal Usage Monitor</p>
+                <h1>Usage overview</h1>
+              </>
+            )}
           </div>
         </div>
 
@@ -222,6 +263,7 @@ export function App(): React.JSX.Element {
           <div className="range-tabs" aria-label="Date range">
             {ranges.map((item) => (
               <button
+                aria-pressed={range === item.id}
                 className={range === item.id ? 'range-tab active' : 'range-tab'}
                 key={item.id}
                 onClick={() => setRange(item.id)}
@@ -231,40 +273,73 @@ export function App(): React.JSX.Element {
               </button>
             ))}
           </div>
-          <button
-            className="action-button"
-            disabled={workingAction !== null}
-            onClick={() => void exportCsv()}
-            type="button"
-          >
-            <Download size={15} />
-            {workingAction === 'export' ? 'Exporting' : 'Export CSV'}
-          </button>
+          {!compact && (
+            <button
+              className="action-button"
+              disabled={workingAction !== null}
+              onClick={() => void exportCsv()}
+              type="button"
+            >
+              {pixel ? <PixelIcon name="chest" /> : <Download size={15} />}
+              {workingAction === 'export' ? 'Exporting' : 'Export CSV'}
+            </button>
+          )}
           <button
             className="refresh-button"
             disabled={refreshing}
             onClick={() => void refresh()}
             type="button"
           >
-            <RefreshCw className={refreshing ? 'spin' : ''} size={15} />
+            {pixel ? (
+              <PixelIcon name="refresh" className={refreshing ? 'spin' : ''} />
+            ) : (
+              <RefreshCw className={refreshing ? 'spin' : ''} size={15} />
+            )}
             {refreshing ? 'Refreshing' : 'Refresh'}
           </button>
+          <div className="display-controls">
+            <button
+              type="button"
+              onClick={toggleTheme}
+              aria-pressed={pixel}
+              title={pixel ? 'Switch to Classic' : 'Switch to Pixel RPG'}
+            >
+              {pixel ? 'PIXEL RPG' : 'CLASSIC'}
+            </button>
+            {pixel && (
+              <button type="button" aria-pressed={crt === 'on'} onClick={toggleCrt}>
+                CRT {crt.toUpperCase()}
+              </button>
+            )}
+            <button type="button" aria-pressed={compact} onClick={toggleMode}>
+              {compact ? 'FULL' : 'HUD'}
+            </button>
+          </div>
         </div>
       </header>
 
-      <section className="hero-copy">
-        <div>
-          <span className="period-pill">
-            {ranges.find((item) => item.id === range)?.label} · {overview?.timeZone ?? 'Local time'}
-          </span>
-          <h2>Every agent. One honest usage picture.</h2>
-          <p>
-            Local response metadata only—normalized across clients without copying prompts, replies,
-            code, or tool output.
-          </p>
-        </div>
-        <div className="version-chip">v{bootstrap?.appVersion ?? '0.1.0'}</div>
-      </section>
+      {pixel || compact ? (
+        <StatusBanner
+          tokens={overview?.totals.normalizedTokens ?? 0}
+          collectors={collectors}
+          compact={compact}
+        />
+      ) : (
+        <section className="hero-copy">
+          <div>
+            <span className="period-pill">
+              {ranges.find((item) => item.id === range)?.label} ·{' '}
+              {overview?.timeZone ?? 'Local time'}
+            </span>
+            <h2>Every agent. One honest usage picture.</h2>
+            <p>
+              Local response metadata only—normalized across clients without copying prompts,
+              replies, code, or tool output.
+            </p>
+          </div>
+          <div className="version-chip">v{bootstrap?.appVersion ?? '0.1.0'}</div>
+        </section>
+      )}
 
       {error ? (
         <section className="notice notice-error">
@@ -288,13 +363,13 @@ export function App(): React.JSX.Element {
       <section className="metric-grid" aria-label="Usage summary">
         <MetricCard
           detail={`${formatPercent(normalizationCoverage)} normalized coverage`}
-          icon={<Activity size={18} />}
+          icon={pixel ? <PixelIcon name="mana" size={48} /> : <Activity size={18} />}
           label="Normalized tokens"
           value={overview ? formatTokens(overview.totals.normalizedTokens) : '—'}
         />
         <MetricCard
           detail={`${formatPercent(pricingCoverage)} exact price coverage`}
-          icon={<Coins size={18} />}
+          icon={pixel ? <PixelIcon name="coin" size={48} /> : <Coins size={18} />}
           label="API-equivalent cost"
           value={
             overview && overview.totals.pricedEvents > 0
@@ -304,304 +379,361 @@ export function App(): React.JSX.Element {
         />
         <MetricCard
           detail="Model responses, not user turns"
-          icon={<Database size={18} />}
+          icon={pixel ? <PixelIcon name="scroll" size={48} /> : <Database size={18} />}
           label="Usage events"
           value={overview ? formatInteger(overview.totals.events) : '—'}
         />
+        {compact && (
+          <article className="metric-card hud-cache">
+            <div className="metric-icon">
+              {pixel ? <PixelIcon name="shield" size={32} /> : <Database size={18} />}
+            </div>
+            <div>
+              <p>Cache hit rate</p>
+              <strong>{overallCacheRate === null ? '—' : formatCacheRate(overallCacheRate)}</strong>
+              <div className="cache-progress">
+                <span style={{ width: `${(overallCacheRate ?? 0) * 100}%` }} />
+              </div>
+            </div>
+          </article>
+        )}
       </section>
-
-      <section className="dashboard-grid">
-        <article className="panel trend-panel">
-          <PanelHeading
-            eyebrow="Observed usage"
-            title={minuteTrend ? "Today's token activity" : 'Token trend'}
-          >
-            <div className="trend-heading-actions">
-              <span className="status-chip">
-                {minuteTrend
-                  ? `Smoothed trend · ${activeTrendBuckets} active minutes`
-                  : `${activeTrendBuckets} active days`}
-              </span>
-              <button
-                aria-pressed={splitTrend}
-                className={splitTrend ? 'trend-toggle active' : 'trend-toggle'}
-                onClick={() => setSplitTrend((current) => !current)}
-                type="button"
+      {!compact && (
+        <>
+          {pixel && overview && <TokenLootBar tokens={overview.tokens} />}
+          <section className="dashboard-grid">
+            <article className="panel trend-panel">
+              <PanelHeading
+                eyebrow="Observed usage"
+                title={minuteTrend ? "Today's token activity" : 'Token trend'}
               >
-                <span aria-hidden="true" className="toggle-track">
-                  <span />
-                </span>
-                By client
-              </button>
-            </div>
-          </PanelHeading>
-          {splitTrend && visibleTrendClients.length > 0 ? (
-            <div className="trend-legend">
-              {visibleTrendClients.map((client) => (
-                <span key={client}>
-                  <i style={{ backgroundColor: clientColors[client] }} />
-                  {clientLabels[client]}
-                </span>
-              ))}
-            </div>
-          ) : null}
-          <div className="chart-wrap">
-            {overview && overview.trend.length > 0 ? (
-              <ResponsiveContainer height="100%" width="100%">
-                <AreaChart data={overview.trend} margin={{ left: 0, right: 8, top: 16, bottom: 0 }}>
-                  <defs>
-                    <linearGradient id="token-fill" x1="0" x2="0" y1="0" y2="1">
-                      <stop offset="0%" stopColor="#819dff" stopOpacity={0.32} />
-                      <stop offset="100%" stopColor="#819dff" stopOpacity={0} />
-                    </linearGradient>
-                  </defs>
-                  <CartesianGrid stroke="#263244" strokeDasharray="3 6" vertical={false} />
-                  <XAxis
-                    axisLine={false}
-                    dataKey="date"
-                    minTickGap={36}
-                    tick={{ fill: '#75859b', fontSize: 11 }}
-                    tickFormatter={(value: string) =>
-                      formatTrendLabel(value, overview.trendGranularity)
-                    }
-                    tickLine={false}
-                  />
-                  <YAxis
-                    axisLine={false}
-                    tick={{ fill: '#75859b', fontSize: 11 }}
-                    tickFormatter={formatCompact}
-                    tickLine={false}
-                    width={48}
-                  />
-                  <Tooltip
-                    content={
-                      <ChartTooltip
-                        granularity={overview.trendGranularity}
-                        splitByClient={splitTrend}
-                      />
-                    }
-                    cursor={{ stroke: '#566dba' }}
-                  />
-                  {splitTrend ? (
-                    visibleTrendClients.map((client) => (
-                      <Area
-                        activeDot={{ r: 3, strokeWidth: 0 }}
-                        dataKey={`${minuteTrend ? 'trendTokensByClient' : 'tokensByClient'}.${client}`}
-                        dot={false}
-                        fill="transparent"
-                        isAnimationActive={false}
-                        key={client}
-                        name={clientLabels[client]}
-                        stroke={clientColors[client]}
-                        strokeWidth={2}
-                        type="monotone"
-                      />
-                    ))
-                  ) : (
-                    <Area
-                      activeDot={{ r: 3, strokeWidth: 0 }}
-                      dataKey={minuteTrend ? 'trendTokens' : 'tokens'}
-                      dot={false}
-                      fill="url(#token-fill)"
-                      isAnimationActive={false}
-                      name="Total"
-                      stroke="#8ba5ff"
-                      strokeWidth={2}
-                      type="monotone"
-                    />
-                  )}
-                </AreaChart>
-              </ResponsiveContainer>
-            ) : (
-              <EmptyState icon={<Activity size={22} />} text="No usage in this range yet." />
-            )}
-          </div>
-        </article>
-
-        <article className="panel cache-panel">
-          <PanelHeading eyebrow="Efficiency" title="Cache hit rate">
-            <div aria-label="Cache breakdown" className="mini-tabs" role="group">
-              {(['client', 'model'] as const).map((mode) => (
-                <button
-                  className={cacheMode === mode ? 'mini-tab active' : 'mini-tab'}
-                  key={mode}
-                  onClick={() => setCacheMode(mode)}
-                  type="button"
-                >
-                  {mode}
-                </button>
-              ))}
-            </div>
-          </PanelHeading>
-          {overview && overallCacheRate !== null ? (
-            <>
-              <div className="cache-summary">
-                <div>
-                  <strong>{formatCacheRate(overallCacheRate)}</strong>
-                  <span>of measured input reused</span>
-                </div>
-                <div className="cache-summary-copy">
-                  <strong>
-                    {formatTokens(overview.cacheEfficiency.cacheReadTokens)} cached ·{' '}
-                    {formatTokens(overview.cacheEfficiency.uncachedInputTokens)} fresh
-                  </strong>
-                  <span>
-                    Measured on {formatInteger(overview.cacheEfficiency.measuredEvents)} of{' '}
-                    {formatInteger(overview.totals.events)} responses
+                <div className="trend-heading-actions">
+                  <span className="status-chip">
+                    {minuteTrend
+                      ? `Smoothed trend · ${activeTrendBuckets} active minutes`
+                      : `${activeTrendBuckets} active days`}
                   </span>
+                  <button
+                    aria-pressed={splitTrend}
+                    className={splitTrend ? 'trend-toggle active' : 'trend-toggle'}
+                    onClick={() => setSplitTrend((current) => !current)}
+                    type="button"
+                  >
+                    <span aria-hidden="true" className="toggle-track">
+                      <span />
+                    </span>
+                    By client
+                  </button>
+                </div>
+              </PanelHeading>
+              {splitTrend && visibleTrendClients.length > 0 ? (
+                <div className="trend-legend">
+                  {visibleTrendClients.map((client) => (
+                    <span key={client}>
+                      <i style={{ backgroundColor: clientColors[client] }} />
+                      {clientLabels[client]}
+                    </span>
+                  ))}
+                </div>
+              ) : null}
+              <div className="chart-wrap">
+                {overview && overview.trend.length > 0 ? (
+                  <ResponsiveContainer height="100%" width="100%">
+                    <AreaChart
+                      data={overview.trend}
+                      margin={{ left: 0, right: 8, top: 16, bottom: 0 }}
+                    >
+                      <defs>
+                        <linearGradient id="token-fill" x1="0" x2="0" y1="0" y2="1">
+                          <stop offset="0%" stopColor="#819dff" stopOpacity={0.32} />
+                          <stop offset="100%" stopColor="#819dff" stopOpacity={0} />
+                        </linearGradient>
+                      </defs>
+                      <CartesianGrid
+                        stroke={pixel ? '#453d66' : '#263244'}
+                        strokeWidth={pixel ? 2 : 1}
+                        strokeDasharray={pixel ? '5 5' : '3 6'}
+                        vertical={false}
+                      />
+                      <XAxis
+                        axisLine={false}
+                        dataKey="date"
+                        minTickGap={36}
+                        tick={tick}
+                        tickFormatter={(value: string) =>
+                          formatTrendLabel(value, overview.trendGranularity)
+                        }
+                        tickLine={false}
+                      />
+                      <YAxis
+                        axisLine={false}
+                        tick={tick}
+                        tickFormatter={formatCompact}
+                        tickLine={false}
+                        width={48}
+                      />
+                      <Tooltip
+                        content={
+                          <ChartTooltip
+                            granularity={overview.trendGranularity}
+                            splitByClient={splitTrend}
+                          />
+                        }
+                        isAnimationActive={pixel ? false : 'auto'}
+                        cursor={{ stroke: pixel ? '#e6e2f8' : '#566dba' }}
+                      />
+                      {splitTrend ? (
+                        visibleTrendClients.map((client) => (
+                          <Area
+                            activeDot={activeDot}
+                            dataKey={`${minuteTrend ? 'trendTokensByClient' : 'tokensByClient'}.${client}`}
+                            dot={false}
+                            fill="transparent"
+                            isAnimationActive={false}
+                            key={client}
+                            name={clientLabels[client]}
+                            stroke={clientColors[client]}
+                            strokeWidth={2}
+                            type={pixel ? 'stepAfter' : 'monotone'}
+                          />
+                        ))
+                      ) : (
+                        <Area
+                          activeDot={activeDot}
+                          dataKey={minuteTrend ? 'trendTokens' : 'tokens'}
+                          dot={false}
+                          fill={pixel ? '#243455' : 'url(#token-fill)'}
+                          isAnimationActive={false}
+                          name="Total"
+                          stroke={pixel ? '#4dc4ff' : '#8ba5ff'}
+                          strokeWidth={pixel ? 3 : 2}
+                          type={pixel ? 'stepAfter' : 'monotone'}
+                        />
+                      )}
+                    </AreaChart>
+                  </ResponsiveContainer>
+                ) : (
+                  <EmptyState icon={<Activity size={22} />} text="No usage in this range yet." />
+                )}
+              </div>
+              {pixel && overview && overview.trend.length > 0 && (
+                <ActivityStrip trend={overview.trend} />
+              )}
+            </article>
+
+            <article className="panel cache-panel">
+              <PanelHeading
+                eyebrow="Efficiency"
+                title="Cache hit rate"
+                icon={pixel && <PixelIcon name="shield" size={32} />}
+              >
+                <div aria-label="Cache breakdown" className="mini-tabs" role="group">
+                  {(['client', 'model'] as const).map((mode) => (
+                    <button
+                      className={cacheMode === mode ? 'mini-tab active' : 'mini-tab'}
+                      key={mode}
+                      onClick={() => setCacheMode(mode)}
+                      type="button"
+                    >
+                      {mode}
+                    </button>
+                  ))}
+                </div>
+              </PanelHeading>
+              {overview && overallCacheRate !== null ? (
+                <>
+                  <div className="cache-summary">
+                    <div>
+                      <strong>{formatCacheRate(overallCacheRate)}</strong>
+                      <span>of measured input reused</span>
+                    </div>
+                    <div className="cache-summary-copy">
+                      <strong>
+                        {formatTokens(overview.cacheEfficiency.cacheReadTokens)} cached ·{' '}
+                        {formatTokens(overview.cacheEfficiency.uncachedInputTokens)} fresh
+                      </strong>
+                      <span>
+                        Measured on {formatInteger(overview.cacheEfficiency.measuredEvents)} of{' '}
+                        {formatInteger(overview.totals.events)} responses
+                      </span>
+                    </div>
+                  </div>
+                  <div className="cache-progress" aria-hidden="true">
+                    <span style={{ width: `${overallCacheRate * 100}%` }} />
+                  </div>
+                  <div className="cache-list">
+                    {cacheRows.slice(0, 6).map((row) => {
+                      const rate = cacheHitRatio(row.cacheReadTokens, row.uncachedInputTokens) ?? 0;
+                      return (
+                        <div className="cache-row" key={row.key}>
+                          <div className="cache-row-copy">
+                            <strong>{row.name}</strong>
+                            <span>{row.detail}</span>
+                          </div>
+                          <div className="cache-row-meter" aria-hidden="true">
+                            <span style={{ width: `${rate * 100}%` }} />
+                          </div>
+                          <div className="cache-row-value">
+                            <strong>{formatCacheRate(rate)}</strong>
+                            <span>{formatTokens(row.cacheReadTokens)} cached</span>
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </>
+              ) : (
+                <EmptyState
+                  icon={<Database size={22} />}
+                  text="No comparable cache data in this range."
+                />
+              )}
+            </article>
+
+            <article className="panel ranking-panel">
+              <div className="panel-heading ranking-heading">
+                <div>
+                  <p className="eyebrow">Attribution</p>
+                  <h3>Where usage came from</h3>
+                </div>
+                <div className="mini-tabs">
+                  {(['client', 'project', 'model'] as const).map((mode) => (
+                    <button
+                      className={ranking === mode ? 'mini-tab active' : 'mini-tab'}
+                      key={mode}
+                      onClick={() => setRanking(mode)}
+                      type="button"
+                    >
+                      {mode}
+                    </button>
+                  ))}
                 </div>
               </div>
-              <div className="cache-progress" aria-hidden="true">
-                <span style={{ width: `${overallCacheRate * 100}%` }} />
-              </div>
-              <div className="cache-list">
-                {cacheRows.slice(0, 6).map((row) => {
-                  const rate = cacheHitRatio(row.cacheReadTokens, row.uncachedInputTokens) ?? 0;
-                  return (
-                    <div className="cache-row" key={row.key}>
-                      <div className="cache-row-copy">
+              <div className="ranking-list">
+                {rankingRows.length > 0 ? (
+                  rankingRows.slice(0, 8).map((row, index) => (
+                    <div className="ranking-row" key={row.id}>
+                      <span className="rank-number">{String(index + 1).padStart(2, '0')}</span>
+                      <div className="ranking-copy">
                         <strong>{row.name}</strong>
                         <span>{row.detail}</span>
                       </div>
-                      <div className="cache-row-meter" aria-hidden="true">
-                        <span style={{ width: `${rate * 100}%` }} />
-                      </div>
-                      <div className="cache-row-value">
-                        <strong>{formatCacheRate(rate)}</strong>
-                        <span>{formatTokens(row.cacheReadTokens)} cached</span>
+                      {pixel && (
+                        <div className="ranking-meter" aria-hidden="true">
+                          <span
+                            style={{
+                              width: `${ratio(row.tokens, maxTokens) * 100}%`,
+                              backgroundColor: row.client ? clientColors[row.client] : undefined,
+                            }}
+                          />
+                        </div>
+                      )}
+                      <div className="ranking-value">
+                        <strong>{formatTokens(row.tokens)}</strong>
+                        {row.costMicrousd > 0 ? <span>{formatCost(row.costMicrousd)}</span> : null}
                       </div>
                     </div>
-                  );
-                })}
+                  ))
+                ) : (
+                  <EmptyState
+                    icon={<FolderGit2 size={22} />}
+                    text="No attribution data in this range."
+                  />
+                )}
               </div>
-            </>
-          ) : (
-            <EmptyState
-              icon={<Database size={22} />}
-              text="No comparable cache data in this range."
-            />
-          )}
-        </article>
+            </article>
 
-        <article className="panel ranking-panel">
-          <div className="panel-heading ranking-heading">
-            <div>
-              <p className="eyebrow">Attribution</p>
-              <h3>Where usage came from</h3>
-            </div>
-            <div className="mini-tabs">
-              {(['client', 'project', 'model'] as const).map((mode) => (
-                <button
-                  className={ranking === mode ? 'mini-tab active' : 'mini-tab'}
-                  key={mode}
-                  onClick={() => setRanking(mode)}
-                  type="button"
-                >
-                  {mode}
-                </button>
-              ))}
-            </div>
-          </div>
-          <div className="ranking-list">
-            {rankingRows.length > 0 ? (
-              rankingRows.slice(0, 8).map((row, index) => (
-                <div className="ranking-row" key={row.id}>
-                  <span className="rank-number">{String(index + 1).padStart(2, '0')}</span>
-                  <div className="ranking-copy">
-                    <strong>{row.name}</strong>
-                    <span>{row.detail}</span>
-                  </div>
-                  <div className="ranking-value">
-                    <strong>{formatTokens(row.tokens)}</strong>
-                    {row.costMicrousd > 0 ? <span>{formatCost(row.costMicrousd)}</span> : null}
-                  </div>
-                </div>
-              ))
-            ) : (
-              <EmptyState
-                icon={<FolderGit2 size={22} />}
-                text="No attribution data in this range."
-              />
-            )}
-          </div>
-        </article>
-
-        <article className="panel collector-panel">
-          <PanelHeading eyebrow="Local sources" title="Collector health">
-            <span className="status-chip">
-              {overview?.collectors.filter((item) => item.availability === 'available').length ?? 0}
-              /{agentClientIds.length} ready
-            </span>
-          </PanelHeading>
-          <div className="collector-list">
-            {(overview?.collectors ?? bootstrap?.collectors ?? []).map((collector) => (
-              <div className="collector-row" key={collector.id}>
-                <div className="client-icon">{clientLabels[collector.id].slice(0, 1)}</div>
-                <div className="collector-copy">
-                  <strong>{clientLabels[collector.id]}</strong>
-                  <span>{collector.message ?? syncLabel(collector.lastSuccessfulSyncAt)}</span>
-                </div>
-                <span className={`collector-state state-${collector.availability}`}>
-                  {collector.availability === 'available' ? (
-                    <Check size={12} />
-                  ) : (
-                    <AlertCircle size={12} />
-                  )}
-                  {collector.availability}
+            <article className="panel collector-panel">
+              <PanelHeading eyebrow="Local sources" title="Collector health">
+                <span className="status-chip">
+                  {collectors.filter((item) => item.availability === 'available').length}/
+                  {agentClientIds.length} ready
                 </span>
+              </PanelHeading>
+              <div className="collector-list">
+                {collectors.map((collector) => (
+                  <div className="collector-row" key={collector.id}>
+                    <div className="client-icon">
+                      {pixel ? (
+                        <PixelIcon name={collector.id} size={32} />
+                      ) : (
+                        clientLabels[collector.id].slice(0, 1)
+                      )}
+                    </div>
+                    <div className="collector-copy">
+                      <strong>{clientLabels[collector.id]}</strong>
+                      <span>{collector.message ?? syncLabel(collector.lastSuccessfulSyncAt)}</span>
+                    </div>
+                    <span className={`collector-state state-${collector.availability}`}>
+                      {collector.availability === 'available' ? (
+                        <Check size={12} />
+                      ) : (
+                        <AlertCircle size={12} />
+                      )}
+                      {collector.availability}
+                    </span>
+                  </div>
+                ))}
               </div>
-            ))}
-          </div>
-        </article>
+            </article>
 
-        <article className="panel sessions-panel">
-          <PanelHeading eyebrow="Drill-down" title="Recent sessions" />
-          <div className="session-list">
-            {(overview?.recentSessions ?? []).slice(0, 7).map((session) => (
-              <div className="session-row" key={`${session.client}:${session.id}`}>
-                <div className="session-icon">
-                  {session.project ? <FolderGit2 size={15} /> : <BrainCircuit size={15} />}
-                </div>
-                <div className="session-copy">
-                  <strong>{session.project ?? clientLabels[session.client]}</strong>
-                  <span>
-                    {session.model ?? 'Unknown model'} · {formatInteger(session.events)} responses
-                  </span>
-                </div>
-                <div className="session-value">
-                  <strong>{formatTokens(session.tokens)}</strong>
-                  <span>{formatDateTime(session.lastEventAt)}</span>
-                </div>
-                <ChevronRight size={14} />
+            <article className="panel sessions-panel">
+              <PanelHeading eyebrow="Drill-down" title="Recent sessions" />
+              <div className="session-list">
+                {(overview?.recentSessions ?? []).slice(0, 7).map((session) => (
+                  <div className="session-row" key={`${session.client}:${session.id}`}>
+                    <div className="session-icon">
+                      {pixel ? (
+                        <PixelIcon name={session.client} size={32} />
+                      ) : session.project ? (
+                        <FolderGit2 size={15} />
+                      ) : (
+                        <BrainCircuit size={15} />
+                      )}
+                    </div>
+                    <div className="session-copy">
+                      <strong>{session.project ?? clientLabels[session.client]}</strong>
+                      <span>
+                        {session.model ?? 'Unknown model'} · {formatInteger(session.events)}{' '}
+                        responses
+                      </span>
+                    </div>
+                    <div className="session-value">
+                      <strong>{formatTokens(session.tokens)}</strong>
+                      <span>{formatDateTime(session.lastEventAt)}</span>
+                    </div>
+                    <ChevronRight size={14} />
+                  </div>
+                ))}
+                {overview && overview.recentSessions.length === 0 ? (
+                  <EmptyState icon={<Box size={22} />} text="No recent sessions in this range." />
+                ) : null}
               </div>
-            ))}
-            {overview && overview.recentSessions.length === 0 ? (
-              <EmptyState icon={<Box size={22} />} text="No recent sessions in this range." />
-            ) : null}
-          </div>
-        </article>
-      </section>
+            </article>
+          </section>
 
-      <footer>
-        <div className="footer-status">
-          <span className={overview ? 'health-dot health-ready' : 'health-dot'} />
-          {overview
-            ? `Last synchronized ${syncLabel(overview.lastSuccessfulSyncAt)}`
-            : 'Loading local usage metadata…'}
-        </div>
-        <div className="footer-actions">
-          <span>Imported history stays local.</span>
-          <button
-            className="danger-button"
-            disabled={workingAction !== null}
-            onClick={() => void deleteImportedUsage()}
-            type="button"
-          >
-            <Trash2 size={13} />
-            {workingAction === 'delete' ? 'Deleting' : 'Delete imported data'}
-          </button>
-        </div>
-      </footer>
+          <footer>
+            <div className="footer-status">
+              <span className={overview ? 'health-dot health-ready' : 'health-dot'} />
+              {overview
+                ? `Last synchronized ${syncLabel(overview.lastSuccessfulSyncAt)}`
+                : 'Loading local usage metadata…'}
+            </div>
+            <div className="footer-actions">
+              <span>Imported history stays local.</span>
+              <button
+                className="danger-button"
+                disabled={workingAction !== null}
+                onClick={() => void deleteImportedUsage()}
+                type="button"
+              >
+                {pixel ? <PixelIcon name="skull" /> : <Trash2 size={13} />}
+                {workingAction === 'delete' ? 'Deleting' : 'Delete imported data'}
+              </button>
+            </div>
+          </footer>
+        </>
+      )}
     </main>
   );
 }
@@ -628,15 +760,18 @@ function MetricCard({ icon, label, value, detail }: MetricCardProps): React.JSX.
 
 function PanelHeading({
   eyebrow,
+  icon,
   title,
   children,
 }: {
   eyebrow: string;
+  icon?: React.ReactNode;
   title: string;
   children?: React.ReactNode;
 }): React.JSX.Element {
   return (
     <div className="panel-heading">
+      {icon}
       <div>
         <p className="eyebrow">{eyebrow}</p>
         <h3>{title}</h3>

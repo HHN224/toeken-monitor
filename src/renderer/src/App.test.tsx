@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 
-import { fireEvent, render, screen, within } from '@testing-library/react';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { BootstrapState } from '../../shared/contracts';
 import type { DashboardOverview } from '../../shared/dashboard';
@@ -93,7 +93,9 @@ const overview: DashboardOverview = {
 };
 
 describe('App', () => {
+  afterEach(cleanup);
   beforeEach(() => {
+    localStorage.clear();
     window.usageMonitor = {
       getBootstrapState: vi.fn().mockResolvedValue(bootstrap),
       getOverview: vi.fn().mockResolvedValue(overview),
@@ -122,5 +124,92 @@ describe('App', () => {
     const cacheTabs = screen.getByRole('group', { name: 'Cache breakdown' });
     fireEvent.click(within(cacheTabs).getByRole('button', { name: 'model' }));
     expect(screen.getByText('GPT-5.6')).toBeInTheDocument();
+  });
+  it('defaults to Pixel RPG and restores the selected theme on launch', async () => {
+    const { unmount } = render(<App />);
+    await screen.findByText("Today's token activity");
+    expect(document.documentElement.dataset.theme).toBe('pixel');
+    expect(screen.getByRole('img', { name: 'Activity intensity' })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'PIXEL RPG' }));
+    expect(document.documentElement.dataset.theme).toBe('classic');
+    expect(screen.getByText('Every agent. One honest usage picture.')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /CRT/ })).not.toBeInTheDocument();
+    expect(screen.queryByLabelText('Token loot')).not.toBeInTheDocument();
+    expect(localStorage.getItem('usage-monitor:theme')).toBe('classic');
+    unmount();
+    render(<App />);
+    await screen.findByText("Today's token activity");
+    fireEvent.click(screen.getByRole('button', { name: 'CLASSIC' }));
+    expect(document.documentElement.dataset.theme).toBe('pixel');
+    expect(screen.getByLabelText('Token loot')).toBeInTheDocument();
+  });
+
+  it('persists CRT settings independently of the theme', async () => {
+    const { unmount } = render(<App />);
+    await screen.findByText('1/6 PARTY READY');
+    expect(document.documentElement.dataset.crt).toBe('on');
+    fireEvent.click(screen.getByRole('button', { name: 'CRT ON' }));
+    expect(document.documentElement.dataset.crt).toBe('off');
+    expect(localStorage.getItem('usage-monitor:crt')).toBe('off');
+    unmount();
+    render(<App />);
+    await screen.findByText('1/6 PARTY READY');
+    fireEvent.click(screen.getByRole('button', { name: 'CRT OFF' }));
+    expect(document.documentElement.dataset.crt).toBe('on');
+  });
+
+  it('persists a compact HUD with stats, cache, EXP and six party indicators', async () => {
+    const { unmount } = render(<App />);
+    await screen.findByText("Today's token activity");
+    fireEvent.click(screen.getByRole('button', { name: 'HUD' }));
+    expect(localStorage.getItem('usage-monitor:hud')).toBe('hud');
+    expect(screen.queryByText("Today's token activity")).not.toBeInTheDocument();
+    expect(screen.queryByText('Delete imported data')).not.toBeInTheDocument();
+    const summary = within(screen.getByLabelText('Usage summary'));
+    expect(summary.getAllByRole('article')).toHaveLength(4);
+    expect(summary.getByText('78.9%')).toBeInTheDocument();
+    const status = within(screen.getByLabelText('Adventurer status'));
+    expect(status.getAllByRole('img')).toHaveLength(6);
+    expect(status.getByRole('img', { name: 'Codex · available' })).toBeInTheDocument();
+    expect(status.getByRole('progressbar')).toHaveAttribute('aria-valuenow', '50');
+    unmount();
+    render(<App />);
+    await screen.findByText('1/6 PARTY READY');
+    fireEvent.click(screen.getByRole('button', { name: 'FULL' }));
+    expect(screen.getByText("Today's token activity")).toBeInTheDocument();
+    expect(localStorage.getItem('usage-monitor:hud')).toBe('full');
+  });
+
+  it('renders proportional token loot with a four-part legend', async () => {
+    render(<App />);
+    const loot = await screen.findByLabelText('Token loot');
+    const shares = ['60%', '16%', '4%', '20%'];
+    ['Cache read', 'Uncached input', 'Cache write', 'Output'].forEach((label, i) => {
+      expect(within(loot).getByText(label)).toHaveTextContent(shares[i]!);
+    });
+    expect(
+      Array.from(
+        loot.querySelectorAll<HTMLElement>('.loot-bar span'),
+        (segment) => segment.style.width,
+      ),
+    ).toEqual(shares);
+  });
+
+  it('updates the level and party status with the selected range', async () => {
+    render(<App />);
+    expect(await screen.findByRole('heading', { name: 'Lv.4 NOVICE SCRIBE' })).toBeInTheDocument();
+    expect(screen.getByText('35,000 tokens to Lv.5')).toBeInTheDocument();
+    vi.mocked(window.usageMonitor.getOverview).mockResolvedValueOnce({
+      ...overview,
+      range: 'all',
+      collectors: [],
+      totals: { ...overview.totals, normalizedTokens: 100_000_000 },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'All time' }));
+    expect(
+      await screen.findByRole('heading', { name: 'Lv.99 OVERCLOCK TITAN' }),
+    ).toBeInTheDocument();
+    expect(screen.getByText('0/6 PARTY READY')).toBeInTheDocument();
+    expect(screen.getByRole('progressbar')).toHaveAttribute('aria-valuenow', '100');
   });
 });

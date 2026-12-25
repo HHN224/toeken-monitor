@@ -723,3 +723,92 @@ footer {
     min-height: 96px;
   }
 }
+
+.display-controls {
+  display: flex;
+  gap: 6px;
+}
+.compact .metric-grid {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+.compact .metric-card:not(.hud-cache) span {
+  display: none;
+}
+.compact .hud-cache > div:last-child {
+  flex: 1;
+}
+.compact .cache-progress {
+  margin-top: 4px;
+  height: 6px;
+}
+:root[data-theme='classic'] {
+  .toolbar {
+    flex-wrap: wrap;
+    justify-content: flex-end;
+  }
+  .display-controls button {
+    color: #c8d2e2;
+    background: #151e2b;
+    border: 1px solid #34445c;
+    border-radius: 9px;
+    padding: 9px 12px;
+    font-size: 12px;
+  }
+  .display-controls button:hover {
+    border-color: #506482;
+  }
+  .compact .metric-card {
+    min-height: 0;
+    padding: 12px;
+  }
+  .status-banner,
+  .adventurer,
+  .exp-line,
+  .party,
+  .party-members {
+    display: flex;
+    gap: 12px;
+    align-items: center;
+    flex-wrap: wrap;
+  }
+  .status-banner {
+    margin: 14px 0;
+    padding: 12px;
+    background: #151e2b;
+    border-radius: 12px;
+    font-size: 12px;
+  }
+  .adventurer,
+  .exp-line,
+  .exp-meter {
+    flex: 1;
+  }
+  .adventurer h2 {
+    font-size: 16px;
+    margin: 0;
+    letter-spacing: 0;
+  }
+  .exp-meter {
+    height: 6px;
+    background: #253043;
+  }
+  .exp-meter span {
+    display: block;
+    height: 100%;
+    background: #8ba5ff;
+  }
+  .party-member {
+    width: 8px;
+    height: 8px;
+    background: currentColor;
+    border-radius: 50%;
+  }
+  .state-unknown {
+    color: #65758a;
+  }
+  @media (max-width: 900px) {
+    .compact .metric-grid {
+      grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+    }
+  }
+}
