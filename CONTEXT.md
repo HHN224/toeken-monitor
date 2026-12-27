@@ -9,7 +9,7 @@ A private view of one person's AI usage across tools, projects, and models, inte
 _Avoid_: Budget controller, team cost platform, billing system
 
 **Agent Client**:
-A developer-facing tool that orchestrates model interactions on the person's behalf; the initial clients are OpenCode, Pi Agent, Claude Code, and Codex.
+A developer-facing tool that orchestrates model interactions on the person's behalf. The built-in clients are OpenCode, Pi Agent, Claude Code, Codex, DeepSeek Harness, and Antigravity; additional clients may be registered locally as Custom Agent Sources.
 _Avoid_: GPT, model, provider
 
 **Codex**:
@@ -19,6 +19,14 @@ _Avoid_: GPT
 **Source Record**:
 A local record written by an Agent Client from which usage can be observed. It remains read-only to the Personal Usage Monitor.
 _Avoid_: Monitor record, billing record
+
+**Source Format**:
+The read format used to interpret a source location, such as a client-specific JSONL dialect, a SQLite store, or Zstandard-compressed session logs. It determines which collector reads the Source Record.
+_Avoid_: File extension, data type
+
+**Custom Agent Source**:
+An Agent Client registered by the person through the monitor itself, pointing at a local file or folder and read through a chosen Source Format. It is validated at registration time and its usage is attributed under a locally allocated identifier.
+_Avoid_: Plugin, integration, connector
 
 **Observed Usage**:
 Token consumption recorded in an Agent Client's local Source Records. It is the monitor's primary account of usage, while provider data may later be used for reconciliation.

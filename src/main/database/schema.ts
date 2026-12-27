@@ -1,6 +1,6 @@
 import type { AgentClientId } from '../../shared/contracts';
 
-const deepSeekClients = ['opencode', 'pi', 'claude-code', 'codex', 'deepseek-harness'] as const;
+const initialClients = ['opencode', 'pi', 'claude-code', 'codex', 'deepseek-harness'] as const;
 
 export interface Migration {
   version: number;
@@ -122,11 +122,11 @@ export const migrations: Migration[] = [
   },
   {
     version: 2,
-    sql: rebuildClientTables(deepSeekClients),
+    sql: rebuildClientTables(initialClients),
   },
   {
     version: 3,
-    sql: rebuildClientTables([...deepSeekClients, 'antigravity']),
+    sql: rebuildClientTables([...initialClients, 'antigravity']),
   },
   {
     version: 4,
