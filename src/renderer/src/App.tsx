@@ -33,6 +33,7 @@ import {
   type AgentClientId,
   type BootstrapState,
   type ClientDescriptor,
+  type Language,
   type SourceFormat,
 } from '../../shared/contracts';
 import type {
@@ -43,36 +44,36 @@ import type {
 } from '../../shared/dashboard';
 
 import { clientColors, PixelIcon } from './pixel-icons';
+import { copy, languageStorageKey, localeOf, localizeCollectorMessage } from './i18n';
 import { ActivityStrip, clientLabels, StatusBanner, TokenLootBar } from './rpg-panels';
 
-const ranges: Array<{ id: RangePreset; label: string }> = [
-  { id: 'today', label: 'Today' },
-  { id: '7d', label: '7 days' },
-  { id: '30d', label: '30 days' },
-  { id: 'all', label: 'All time' },
+const ranges: Array<{ id: RangePreset }> = [
+  { id: 'today' },
+  { id: '7d' },
+  { id: '30d' },
+  { id: 'all' },
 ];
 
 const customColorSwatches = ['#5eead4', '#ffcf4a', '#ff7b9c', '#7dd3fc', '#c084fc', '#a3e635'];
 
 const sourceFormatOptions: Array<{
   value: SourceFormat;
-  label: string;
   kind: 'directory' | 'file';
 }> = [
-  { value: 'generic-jsonl', label: 'Universal JSONL (Auto-detect)', kind: 'directory' },
-  { value: 'codex-jsonl', label: 'Codex JSONL', kind: 'directory' },
-  { value: 'claude-jsonl', label: 'Claude Code JSONL', kind: 'directory' },
-  { value: 'pi-jsonl', label: 'Pi Agent JSONL', kind: 'directory' },
-  { value: 'antigravity-dir', label: 'Antigravity Sessions', kind: 'directory' },
-  { value: 'dsh-zstd', label: 'DeepSeek Harness (.zstd)', kind: 'directory' },
-  { value: 'opencode-sqlite', label: 'OpenCode SQLite (.db)', kind: 'file' },
+  { value: 'generic-jsonl', kind: 'directory' },
+  { value: 'codex-jsonl', kind: 'directory' },
+  { value: 'claude-jsonl', kind: 'directory' },
+  { value: 'pi-jsonl', kind: 'directory' },
+  { value: 'antigravity-dir', kind: 'directory' },
+  { value: 'dsh-zstd', kind: 'directory' },
+  { value: 'opencode-sqlite', kind: 'file' },
 ];
 
 type RankingMode = 'client' | 'project' | 'model';
 type CacheMode = 'client' | 'model';
 
-function usePreference(key: string, initial: string, alternate: string) {
-  const [value, setValue] = useState(() => {
+function usePreference<T extends string>(key: string, initial: T, alternate: T) {
+  const [value, setValue] = useState<T>(() => {
     try {
       return localStorage.getItem(key) === alternate ? alternate : initial;
     } catch {
@@ -89,6 +90,16 @@ function usePreference(key: string, initial: string, alternate: string) {
   return [value, () => setValue((current) => (current === initial ? alternate : initial))] as const;
 }
 
+function preferredLanguage(): Language {
+  try {
+    const stored = localStorage.getItem(languageStorageKey);
+    if (stored === 'en' || stored === 'zh') return stored;
+  } catch {
+    // Fall back to the system language when storage is unavailable.
+  }
+  return navigator.language.toLowerCase().startsWith('zh') ? 'zh' : 'en';
+}
+
 function squareDot({ cx = 0, cy = 0, fill }: ActiveDotProps) {
   return (
     <rect x={cx - 4} y={cy - 4} width={8} height={8} fill={fill} stroke="#f5f2ff" strokeWidth={2} />
@@ -99,19 +110,31 @@ export function App(): React.JSX.Element {
   const [theme, toggleTheme] = usePreference('usage-monitor:theme', 'pixel', 'classic');
   const [crt, toggleCrt] = usePreference('usage-monitor:crt', 'on', 'off');
   const [mode, toggleMode] = usePreference('usage-monitor:hud', 'full', 'hud');
+  const [initialLanguage] = useState<Language>(preferredLanguage);
+  const [language, toggleLanguagePreference] = usePreference(
+    languageStorageKey,
+    initialLanguage,
+    initialLanguage === 'zh' ? 'en' : 'zh',
+  );
+  const c = copy[language];
   const pixel = theme === 'pixel';
   const compact = mode === 'hud';
   useLayoutEffect(() => {
     document.documentElement.dataset.theme = theme;
     document.documentElement.dataset.crt = pixel ? crt : 'off';
-  }, [theme, pixel, crt]);
+    document.documentElement.lang = language === 'zh' ? 'zh-CN' : 'en';
+  }, [theme, pixel, crt, language]);
+
+  useEffect(() => {
+    window.usageMonitor.setLanguage?.(language);
+  }, [language]);
 
   const [bootstrap, setBootstrap] = useState<BootstrapState | null>(null);
   const [overview, setOverview] = useState<DashboardOverview | null>(null);
   const [range, setRange] = useState<RangePreset>('today');
   const [ranking, setRanking] = useState<RankingMode>('client');
   const [refreshing, setRefreshing] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState(false);
   const [workingAction, setWorkingAction] = useState<'export' | 'delete' | 'source' | null>(null);
   const [message, setMessage] = useState<string | null>(null);
   const [splitTrend, setSplitTrend] = useState(false);
@@ -130,8 +153,8 @@ export function App(): React.JSX.Element {
         setBootstrap(nextBootstrap);
         setOverview(nextOverview);
       })
-      .catch((cause: unknown) => {
-        if (active) setError(errorMessage(cause));
+      .catch(() => {
+        if (active) setError(true);
       });
 
     const interval = window.setInterval(() => {
@@ -139,8 +162,8 @@ export function App(): React.JSX.Element {
         (next) => {
           if (active) setOverview(next);
         },
-        (cause: unknown) => {
-          if (active) setError(errorMessage(cause));
+        () => {
+          if (active) setError(true);
         },
       );
     }, 30_000);
@@ -179,7 +202,7 @@ export function App(): React.JSX.Element {
         id: row.id,
         client: row.id,
         name: clientMeta.get(row.id)?.label ?? clientLabels[row.id] ?? row.id,
-        detail: `${formatInteger(row.events)} responses`,
+        detail: c.responses(formatInteger(row.events, language)),
         tokens: row.tokens,
         costMicrousd: row.costMicrousd,
       }));
@@ -187,9 +210,9 @@ export function App(): React.JSX.Element {
     return (ranking === 'project' ? overview.byProject : overview.byModel).map((row) => ({
       ...row,
       client: null,
-      detail: row.detail ?? `${formatInteger(row.events)} responses`,
+      detail: row.detail ?? c.responses(formatInteger(row.events, language)),
     }));
-  }, [overview, ranking, clientMeta]);
+  }, [overview, ranking, clientMeta, c, language]);
 
   const cacheRows = useMemo(() => {
     if (!overview) return [];
@@ -197,7 +220,7 @@ export function App(): React.JSX.Element {
       return overview.cacheEfficiency.byClient.map((row) => ({
         key: row.id,
         name: clientMeta.get(row.id)?.label ?? clientLabels[row.id] ?? row.id,
-        detail: `${formatInteger(row.measuredEvents)} measured responses`,
+        detail: c.measuredResponses(formatInteger(row.measuredEvents, language)),
         cacheReadTokens: row.cacheReadTokens,
         uncachedInputTokens: row.uncachedInputTokens,
       }));
@@ -214,53 +237,50 @@ export function App(): React.JSX.Element {
       cacheReadTokens: row.cacheReadTokens,
       uncachedInputTokens: row.uncachedInputTokens,
     }));
-  }, [cacheMode, overview, clientMeta]);
+  }, [cacheMode, overview, clientMeta, c, language]);
 
   async function refresh(): Promise<void> {
     setRefreshing(true);
-    setError(null);
+    setError(false);
     try {
       const next = await window.usageMonitor.refresh(range);
       setOverview(next);
       setBootstrap(await window.usageMonitor.getBootstrapState());
-    } catch (cause) {
-      setError(errorMessage(cause));
+    } catch {
+      setError(true);
     } finally {
       setRefreshing(false);
     }
   }
   async function exportCsv(): Promise<void> {
     setWorkingAction('export');
-    setError(null);
+    setError(false);
     setMessage(null);
     try {
       const result = await window.usageMonitor.exportCsv(range);
       if (!result.canceled) {
-        setMessage(`Exported ${formatInteger(result.rows)} events to ${result.fileName ?? 'CSV'}.`);
+        setMessage(
+          c.exportedEvents(formatInteger(result.rows, language), result.fileName ?? 'CSV'),
+        );
       }
-    } catch (cause) {
-      setError(errorMessage(cause));
+    } catch {
+      setError(true);
     } finally {
       setWorkingAction(null);
     }
   }
 
   async function deleteImportedUsage(): Promise<void> {
-    if (
-      !window.confirm(
-        'Delete all imported usage metadata? Existing source history will not be re-imported unless the local database is rebuilt.',
-      )
-    )
-      return;
+    if (!window.confirm(c.confirmDelete)) return;
     setWorkingAction('delete');
-    setError(null);
+    setError(false);
     setMessage(null);
     try {
       const result = await window.usageMonitor.deleteImportedUsage();
       setOverview(await window.usageMonitor.getOverview(range));
-      setMessage(`Deleted ${formatInteger(result.deletedUsageEvents)} imported usage events.`);
-    } catch (cause) {
-      setError(errorMessage(cause));
+      setMessage(c.deletedEvents(formatInteger(result.deletedUsageEvents, language)));
+    } catch {
+      setError(true);
     } finally {
       setWorkingAction(null);
     }
@@ -271,8 +291,8 @@ export function App(): React.JSX.Element {
     try {
       const picked = await window.usageMonitor.pickSourcePath(kind);
       if (!picked.canceled && picked.path) setSourceLocation(picked.path);
-    } catch (cause) {
-      setError(errorMessage(cause));
+    } catch {
+      setError(true);
     }
   }
 
@@ -283,7 +303,7 @@ export function App(): React.JSX.Element {
     const trimmedLocation = sourceLocation.trim();
     if (!trimmedLabel || !trimmedLocation) return;
     setWorkingAction('source');
-    setError(null);
+    setError(false);
     setMessage(null);
     try {
       const next = await window.usageMonitor.addCustomSource(
@@ -300,9 +320,9 @@ export function App(): React.JSX.Element {
       setAddModalOpen(false);
       setSourceLabel('');
       setSourceLocation('');
-      setMessage(`Added agent source "${trimmedLabel}".`);
-    } catch (cause) {
-      setError(errorMessage(cause));
+      setMessage(c.addedCustomSource(trimmedLabel));
+    } catch {
+      setError(true);
     } finally {
       setWorkingAction(null);
     }
@@ -310,26 +330,26 @@ export function App(): React.JSX.Element {
 
   async function removeCustomSource(id: AgentClientId, label: string): Promise<void> {
     if (!window.usageMonitor.removeCustomSource) return;
-    if (
-      !window.confirm(
-        `Remove custom agent source "${label}"? Historical usage events remain local.`,
-      )
-    ) {
-      return;
-    }
+    if (!window.confirm(c.confirmRemoveCustomSource(label))) return;
     setWorkingAction('source');
-    setError(null);
+    setError(false);
     setMessage(null);
     try {
       const next = await window.usageMonitor.removeCustomSource(id, range);
       setOverview(next);
       setBootstrap(await window.usageMonitor.getBootstrapState());
-      setMessage(`Removed agent source "${label}".`);
-    } catch (cause) {
-      setError(errorMessage(cause));
+      setMessage(c.removedCustomSource(label));
+    } catch {
+      setError(true);
     } finally {
       setWorkingAction(null);
     }
+  }
+
+  function toggleLanguage(): void {
+    toggleLanguagePreference();
+    setError(false);
+    setMessage(null);
   }
 
   const normalizationCoverage = overview
@@ -376,21 +396,21 @@ export function App(): React.JSX.Element {
                 <h1>Personal Usage Monitor</h1>
                 {!compact && (
                   <p className="period">
-                    {overview?.timeZone ?? 'Local time'} · v{bootstrap?.appVersion ?? '…'}
+                    {overview?.timeZone ?? c.localTime} · v{bootstrap?.appVersion ?? '…'}
                   </p>
                 )}
               </>
             ) : (
               <>
                 <p className="eyebrow">Personal Usage Monitor</p>
-                <h1>Usage overview</h1>
+                <h1>{c.usageOverview}</h1>
               </>
             )}
           </div>
         </div>
 
         <div className="toolbar">
-          <div className="range-tabs" aria-label="Date range">
+          <div className="range-tabs" aria-label={c.dateRange}>
             {ranges.map((item) => (
               <button
                 aria-pressed={range === item.id}
@@ -399,7 +419,7 @@ export function App(): React.JSX.Element {
                 onClick={() => setRange(item.id)}
                 type="button"
               >
-                {item.label}
+                {c.ranges[item.id]}
               </button>
             ))}
           </div>
@@ -411,7 +431,7 @@ export function App(): React.JSX.Element {
               type="button"
             >
               {pixel ? <PixelIcon name="chest" /> : <Download size={15} />}
-              {workingAction === 'export' ? 'Exporting' : 'Export CSV'}
+              {workingAction === 'export' ? c.exporting : c.exportCsv}
             </button>
           )}
           <button
@@ -425,24 +445,31 @@ export function App(): React.JSX.Element {
             ) : (
               <RefreshCw className={refreshing ? 'spin' : ''} size={15} />
             )}
-            {refreshing ? 'Refreshing' : 'Refresh'}
+            {refreshing ? c.refreshing : c.refresh}
           </button>
           <div className="display-controls">
             <button
               type="button"
               onClick={toggleTheme}
               aria-pressed={pixel}
-              title={pixel ? 'Switch to Classic' : 'Switch to Pixel RPG'}
+              title={pixel ? c.switchToClassic : c.switchToPixel}
             >
-              {pixel ? 'PIXEL RPG' : 'CLASSIC'}
+              {pixel ? c.pixelTheme : c.classicTheme}
             </button>
             {pixel && (
               <button type="button" aria-pressed={crt === 'on'} onClick={toggleCrt}>
-                CRT {crt.toUpperCase()}
+                {crt === 'on' ? c.crtOn : c.crtOff}
               </button>
             )}
             <button type="button" aria-pressed={compact} onClick={toggleMode}>
-              {compact ? 'FULL' : 'HUD'}
+              {compact ? c.fullMode : c.hudMode}
+            </button>
+            <button
+              type="button"
+              onClick={toggleLanguage}
+              title={language === 'zh' ? c.switchToEnglish : c.switchToChinese}
+            >
+              {language === 'zh' ? c.languageEnglish : c.languageChinese}
             </button>
           </div>
         </div>
@@ -454,19 +481,16 @@ export function App(): React.JSX.Element {
           collectors={collectors}
           clients={clients}
           compact={compact}
+          language={language}
         />
       ) : (
         <section className="hero-copy">
           <div>
             <span className="period-pill">
-              {ranges.find((item) => item.id === range)?.label} ·{' '}
-              {overview?.timeZone ?? 'Local time'}
+              {c.ranges[range]} · {overview?.timeZone ?? c.localTime}
             </span>
-            <h2>Every agent. One honest usage picture.</h2>
-            <p>
-              Local response metadata only—normalized across clients without copying prompts,
-              replies, code, or tool output.
-            </p>
+            <h2>{c.heroTitle}</h2>
+            <p>{c.heroBody}</p>
           </div>
           <div className="version-chip">v{bootstrap?.appVersion ?? '0.1.0'}</div>
         </section>
@@ -476,8 +500,8 @@ export function App(): React.JSX.Element {
         <section className="notice notice-error">
           <AlertCircle size={18} />
           <div>
-            <strong>Refresh failed</strong>
-            <span>{error}</span>
+            <strong>{c.refreshFailed}</strong>
+            <span>{c.localOperationFailed}</span>
           </div>
         </section>
       ) : null}
@@ -486,33 +510,33 @@ export function App(): React.JSX.Element {
         <section className="notice notice-success">
           <Check size={18} />
           <div>
-            <strong>Done</strong>
+            <strong>{c.done}</strong>
             <span>{message}</span>
           </div>
         </section>
       ) : null}
-      <section className="metric-grid" aria-label="Usage summary">
+      <section className="metric-grid" aria-label={c.usageSummary}>
         <MetricCard
-          detail={`${formatPercent(normalizationCoverage)} normalized coverage`}
+          detail={c.normalizedCoverage(formatPercent(normalizationCoverage, language))}
           icon={pixel ? <PixelIcon name="mana" size={48} /> : <Activity size={18} />}
-          label="Normalized tokens"
-          value={overview ? formatTokens(overview.totals.normalizedTokens) : '—'}
+          label={c.normalizedTokens}
+          value={overview ? formatTokens(overview.totals.normalizedTokens, language) : '—'}
         />
         <MetricCard
-          detail={`${formatPercent(pricingCoverage)} exact price coverage`}
+          detail={c.priceCoverage(formatPercent(pricingCoverage, language))}
           icon={pixel ? <PixelIcon name="coin" size={48} /> : <Coins size={18} />}
-          label="API-equivalent cost"
+          label={c.apiEquivalentCost}
           value={
             overview && overview.totals.pricedEvents > 0
-              ? formatCost(overview.totals.apiEquivalentCostMicrousd)
-              : 'Unknown'
+              ? formatCost(overview.totals.apiEquivalentCostMicrousd, language)
+              : c.unknown
           }
         />
         <MetricCard
-          detail="Model responses, not user turns"
+          detail={c.responsesNotTurns}
           icon={pixel ? <PixelIcon name="scroll" size={48} /> : <Database size={18} />}
-          label="Usage events"
-          value={overview ? formatInteger(overview.totals.events) : '—'}
+          label={c.usageEvents}
+          value={overview ? formatInteger(overview.totals.events, language) : '—'}
         />
         {compact && (
           <article className="metric-card hud-cache">
@@ -520,8 +544,10 @@ export function App(): React.JSX.Element {
               {pixel ? <PixelIcon name="shield" size={32} /> : <Database size={18} />}
             </div>
             <div>
-              <p>Cache hit rate</p>
-              <strong>{overallCacheRate === null ? '—' : formatCacheRate(overallCacheRate)}</strong>
+              <p>{c.cacheHitRate}</p>
+              <strong>
+                {overallCacheRate === null ? '—' : formatCacheRate(overallCacheRate, language)}
+              </strong>
               <div className="cache-progress">
                 <span style={{ width: `${(overallCacheRate ?? 0) * 100}%` }} />
               </div>
@@ -531,18 +557,18 @@ export function App(): React.JSX.Element {
       </section>
       {!compact && (
         <>
-          {pixel && overview && <TokenLootBar tokens={overview.tokens} />}
+          {pixel && overview && <TokenLootBar tokens={overview.tokens} language={language} />}
           <section className="dashboard-grid">
             <article className="panel trend-panel">
               <PanelHeading
-                eyebrow="Observed usage"
-                title={minuteTrend ? "Today's token activity" : 'Token trend'}
+                eyebrow={c.observedUsage}
+                title={minuteTrend ? c.todayTokenActivity : c.tokenTrend}
               >
                 <div className="trend-heading-actions">
                   <span className="status-chip">
                     {minuteTrend
-                      ? `Smoothed trend · ${activeTrendBuckets} active minutes`
-                      : `${activeTrendBuckets} active days`}
+                      ? c.smoothedTrend(formatInteger(activeTrendBuckets, language))
+                      : c.activeDays(formatInteger(activeTrendBuckets, language))}
                   </span>
                   <button
                     aria-pressed={splitTrend}
@@ -553,7 +579,7 @@ export function App(): React.JSX.Element {
                     <span aria-hidden="true" className="toggle-track">
                       <span />
                     </span>
-                    By client
+                    {c.byClient}
                   </button>
                 </div>
               </PanelHeading>
@@ -592,14 +618,14 @@ export function App(): React.JSX.Element {
                         minTickGap={36}
                         tick={tick}
                         tickFormatter={(value: string) =>
-                          formatTrendLabel(value, overview.trendGranularity)
+                          formatTrendLabel(value, overview.trendGranularity, false, language)
                         }
                         tickLine={false}
                       />
                       <YAxis
                         axisLine={false}
                         tick={tick}
-                        tickFormatter={formatCompact}
+                        tickFormatter={(value: number) => formatCompact(value, language)}
                         tickLine={false}
                         width={48}
                       />
@@ -607,6 +633,7 @@ export function App(): React.JSX.Element {
                         content={
                           <ChartTooltip
                             granularity={overview.trendGranularity}
+                            language={language}
                             splitByClient={splitTrend}
                           />
                         }
@@ -635,7 +662,7 @@ export function App(): React.JSX.Element {
                           dot={false}
                           fill={pixel ? '#243455' : 'url(#token-fill)'}
                           isAnimationActive={false}
-                          name="Total"
+                          name={c.total}
                           stroke={pixel ? '#4dc4ff' : '#8ba5ff'}
                           strokeWidth={pixel ? 3 : 2}
                           type={pixel ? 'stepAfter' : 'monotone'}
@@ -644,21 +671,21 @@ export function App(): React.JSX.Element {
                     </AreaChart>
                   </ResponsiveContainer>
                 ) : (
-                  <EmptyState icon={<Activity size={22} />} text="No usage in this range yet." />
+                  <EmptyState icon={<Activity size={22} />} text={c.noUsageInRange} />
                 )}
               </div>
               {pixel && overview && overview.trend.length > 0 && (
-                <ActivityStrip trend={overview.trend} />
+                <ActivityStrip trend={overview.trend} language={language} />
               )}
             </article>
 
             <article className="panel cache-panel">
               <PanelHeading
-                eyebrow="Efficiency"
-                title="Cache hit rate"
+                eyebrow={c.efficiency}
+                title={c.cacheHitRate}
                 icon={pixel && <PixelIcon name="shield" size={32} />}
               >
-                <div aria-label="Cache breakdown" className="mini-tabs" role="group">
+                <div aria-label={c.cacheBreakdown} className="mini-tabs" role="group">
                   {(['client', 'model'] as const).map((mode) => (
                     <button
                       className={cacheMode === mode ? 'mini-tab active' : 'mini-tab'}
@@ -666,7 +693,7 @@ export function App(): React.JSX.Element {
                       onClick={() => setCacheMode(mode)}
                       type="button"
                     >
-                      {mode}
+                      {c.tabs[mode]}
                     </button>
                   ))}
                 </div>
@@ -675,17 +702,21 @@ export function App(): React.JSX.Element {
                 <>
                   <div className="cache-summary">
                     <div>
-                      <strong>{formatCacheRate(overallCacheRate)}</strong>
-                      <span>of measured input reused</span>
+                      <strong>{formatCacheRate(overallCacheRate, language)}</strong>
+                      <span>{c.ofMeasuredInputReused}</span>
                     </div>
                     <div className="cache-summary-copy">
                       <strong>
-                        {formatTokens(overview.cacheEfficiency.cacheReadTokens)} cached ·{' '}
-                        {formatTokens(overview.cacheEfficiency.uncachedInputTokens)} fresh
+                        {c.cachedAndFresh(
+                          formatTokens(overview.cacheEfficiency.cacheReadTokens, language),
+                          formatTokens(overview.cacheEfficiency.uncachedInputTokens, language),
+                        )}
                       </strong>
                       <span>
-                        Measured on {formatInteger(overview.cacheEfficiency.measuredEvents)} of{' '}
-                        {formatInteger(overview.totals.events)} responses
+                        {c.measuredResponsesSummary(
+                          formatInteger(overview.cacheEfficiency.measuredEvents, language),
+                          formatInteger(overview.totals.events, language),
+                        )}
                       </span>
                     </div>
                   </div>
@@ -705,8 +736,10 @@ export function App(): React.JSX.Element {
                             <span style={{ width: `${rate * 100}%` }} />
                           </div>
                           <div className="cache-row-value">
-                            <strong>{formatCacheRate(rate)}</strong>
-                            <span>{formatTokens(row.cacheReadTokens)} cached</span>
+                            <strong>{formatCacheRate(rate, language)}</strong>
+                            <span>
+                              {c.cachedTokens(formatTokens(row.cacheReadTokens, language))}
+                            </span>
                           </div>
                         </div>
                       );
@@ -714,18 +747,15 @@ export function App(): React.JSX.Element {
                   </div>
                 </>
               ) : (
-                <EmptyState
-                  icon={<Database size={22} />}
-                  text="No comparable cache data in this range."
-                />
+                <EmptyState icon={<Database size={22} />} text={c.noComparableCacheData} />
               )}
             </article>
 
             <article className="panel ranking-panel">
               <div className="panel-heading ranking-heading">
                 <div>
-                  <p className="eyebrow">Attribution</p>
-                  <h3>Where usage came from</h3>
+                  <p className="eyebrow">{c.attribution}</p>
+                  <h3>{c.whereUsageCameFrom}</h3>
                 </div>
                 <div className="mini-tabs">
                   {(['client', 'project', 'model'] as const).map((mode) => (
@@ -735,7 +765,7 @@ export function App(): React.JSX.Element {
                       onClick={() => setRanking(mode)}
                       type="button"
                     >
-                      {mode}
+                      {c.tabs[mode]}
                     </button>
                   ))}
                 </div>
@@ -760,26 +790,27 @@ export function App(): React.JSX.Element {
                         </div>
                       )}
                       <div className="ranking-value">
-                        <strong>{formatTokens(row.tokens)}</strong>
-                        {row.costMicrousd > 0 ? <span>{formatCost(row.costMicrousd)}</span> : null}
+                        <strong>{formatTokens(row.tokens, language)}</strong>
+                        {row.costMicrousd > 0 ? (
+                          <span>{formatCost(row.costMicrousd, language)}</span>
+                        ) : null}
                       </div>
                     </div>
                   ))
                 ) : (
-                  <EmptyState
-                    icon={<FolderGit2 size={22} />}
-                    text="No attribution data in this range."
-                  />
+                  <EmptyState icon={<FolderGit2 size={22} />} text={c.noAttributionData} />
                 )}
               </div>
             </article>
 
             <article className="panel collector-panel">
-              <PanelHeading eyebrow="Extensible sources" title="Collector health">
+              <PanelHeading eyebrow={c.extensibleSources} title={c.collectorHealth}>
                 <div className="collector-heading-actions">
                   <span className="status-chip">
-                    {collectors.filter((item) => item.availability === 'available').length}/
-                    {clients.length} ready
+                    {c.readyCount(
+                      String(collectors.filter((item) => item.availability === 'available').length),
+                      String(clients.length),
+                    )}
                   </span>
                   {window.usageMonitor.addCustomSource && (
                     <button
@@ -789,7 +820,7 @@ export function App(): React.JSX.Element {
                       type="button"
                     >
                       <Plus size={13} />
-                      Add agent
+                      {c.addAgent}
                     </button>
                   )}
                 </div>
@@ -815,10 +846,12 @@ export function App(): React.JSX.Element {
                       <div className="collector-copy">
                         <strong>
                           {displayName}
-                          {isCustom ? <em className="custom-tag">custom</em> : null}
+                          {isCustom ? <em className="custom-tag">{c.custom}</em> : null}
                         </strong>
                         <span>
-                          {collector.message ?? syncLabel(collector.lastSuccessfulSyncAt)}
+                          {collector.message
+                            ? localizeCollectorMessage(collector.message, language)
+                            : syncLabel(collector.lastSuccessfulSyncAt, language)}
                         </span>
                       </div>
                       <span className={`collector-state state-${collector.availability}`}>
@@ -827,15 +860,15 @@ export function App(): React.JSX.Element {
                         ) : (
                           <AlertCircle size={12} />
                         )}
-                        {collector.availability}
+                        {c.availability[collector.availability]}
                       </span>
                       {isCustom && window.usageMonitor.removeCustomSource ? (
                         <button
-                          aria-label={`Remove ${displayName}`}
+                          aria-label={c.removeSource(displayName)}
                           className="remove-source-button"
                           disabled={workingAction !== null}
                           onClick={() => void removeCustomSource(collector.id, displayName)}
-                          title={`Remove ${displayName}`}
+                          title={c.removeSource(displayName)}
                           type="button"
                         >
                           <X size={13} />
@@ -848,7 +881,7 @@ export function App(): React.JSX.Element {
             </article>
 
             <article className="panel sessions-panel">
-              <PanelHeading eyebrow="Drill-down" title="Recent sessions" />
+              <PanelHeading eyebrow={c.drilldown} title={c.recentSessions} />
               <div className="session-list">
                 {(overview?.recentSessions ?? []).slice(0, 7).map((session) => (
                   <div className="session-row" key={`${session.client}:${session.id}`}>
@@ -868,19 +901,19 @@ export function App(): React.JSX.Element {
                     <div className="session-copy">
                       <strong>{session.project ?? labelOf(session.client)}</strong>
                       <span>
-                        {session.model ?? 'Unknown model'} · {formatInteger(session.events)}{' '}
-                        responses
+                        {session.model ?? c.unknownModel} ·{' '}
+                        {c.responses(formatInteger(session.events, language))}
                       </span>
                     </div>
                     <div className="session-value">
-                      <strong>{formatTokens(session.tokens)}</strong>
-                      <span>{formatDateTime(session.lastEventAt)}</span>
+                      <strong>{formatTokens(session.tokens, language)}</strong>
+                      <span>{formatDateTime(session.lastEventAt, language)}</span>
                     </div>
                     <ChevronRight size={14} />
                   </div>
                 ))}
                 {overview && overview.recentSessions.length === 0 ? (
-                  <EmptyState icon={<Box size={22} />} text="No recent sessions in this range." />
+                  <EmptyState icon={<Box size={22} />} text={c.noRecentSessions} />
                 ) : null}
               </div>
             </article>
@@ -896,11 +929,11 @@ export function App(): React.JSX.Element {
               <form className="source-modal" onSubmit={(event) => void submitCustomSource(event)}>
                 <div className="source-modal-head">
                   <div>
-                    <p className="eyebrow">Extensible agent registry</p>
-                    <h3 id="add-agent-title">Add custom agent source</h3>
+                    <p className="eyebrow">{c.registryEyebrow}</p>
+                    <h3 id="add-agent-title">{c.addCustomAgentSource}</h3>
                   </div>
                   <button
-                    aria-label="Close dialog"
+                    aria-label={c.closeDialog}
                     className="modal-close"
                     onClick={() => setAddModalOpen(false)}
                     type="button"
@@ -910,11 +943,11 @@ export function App(): React.JSX.Element {
                 </div>
 
                 <label className="source-field">
-                  <span>Agent display name</span>
+                  <span>{c.agentDisplayName}</span>
                   <input
                     maxLength={48}
                     onChange={(event) => setSourceLabel(event.target.value)}
-                    placeholder="e.g. Cursor, Aider, Cline, My Agent"
+                    placeholder={c.agentDisplayNamePlaceholder}
                     required
                     type="text"
                     value={sourceLabel}
@@ -922,26 +955,26 @@ export function App(): React.JSX.Element {
                 </label>
 
                 <label className="source-field">
-                  <span>Log format</span>
+                  <span>{c.logFormat}</span>
                   <select
                     onChange={(event) => setSourceFormat(event.target.value as SourceFormat)}
                     value={sourceFormat}
                   >
                     {sourceFormatOptions.map((option) => (
                       <option key={option.value} value={option.value}>
-                        {option.label}
+                        {c.sourceFormats[option.value]}
                       </option>
                     ))}
                   </select>
                 </label>
 
                 <label className="source-field">
-                  <span>Local log directory or file</span>
+                  <span>{c.logLocation}</span>
                   <div className="source-path-row">
                     <input
                       maxLength={512}
                       onChange={(event) => setSourceLocation(event.target.value)}
-                      placeholder="~/.my-agent/sessions or C:\path\to\logs"
+                      placeholder={c.logLocationPlaceholder}
                       required
                       type="text"
                       value={sourceLocation}
@@ -958,18 +991,18 @@ export function App(): React.JSX.Element {
                         type="button"
                       >
                         <FolderOpen size={14} />
-                        Browse
+                        {c.browse}
                       </button>
                     ) : null}
                   </div>
                 </label>
 
                 <div className="source-field">
-                  <span>Accent color</span>
+                  <span>{c.accentColor}</span>
                   <div className="swatch-row">
                     {customColorSwatches.map((hex) => (
                       <button
-                        aria-label={`Select color ${hex}`}
+                        aria-label={c.selectColor(hex)}
                         aria-pressed={sourceColor === hex}
                         className={sourceColor === hex ? 'swatch active' : 'swatch'}
                         key={hex}
@@ -981,10 +1014,7 @@ export function App(): React.JSX.Element {
                   </div>
                 </div>
 
-                <p className="source-privacy-note">
-                  Read-only local scan. Only allowlisted token metadata is imported — prompts and
-                  code are never stored.
-                </p>
+                <p className="source-privacy-note">{c.privacyNote}</p>
 
                 <div className="source-modal-actions">
                   <button
@@ -992,7 +1022,7 @@ export function App(): React.JSX.Element {
                     onClick={() => setAddModalOpen(false)}
                     type="button"
                   >
-                    Cancel
+                    {c.cancel}
                   </button>
                   <button
                     className="refresh-button"
@@ -1001,7 +1031,7 @@ export function App(): React.JSX.Element {
                     }
                     type="submit"
                   >
-                    {workingAction === 'source' ? 'Syncing…' : 'Add & Sync'}
+                    {workingAction === 'source' ? c.syncing : c.addAndSync}
                   </button>
                 </div>
               </form>
@@ -1012,11 +1042,11 @@ export function App(): React.JSX.Element {
             <div className="footer-status">
               <span className={overview ? 'health-dot health-ready' : 'health-dot'} />
               {overview
-                ? `Last synchronized ${syncLabel(overview.lastSuccessfulSyncAt)}`
-                : 'Loading local usage metadata…'}
+                ? c.lastSynchronized(syncLabel(overview.lastSuccessfulSyncAt, language))
+                : c.loadingLocalMetadata}
             </div>
             <div className="footer-actions">
-              <span>Imported history stays local.</span>
+              <span>{c.importedHistoryStaysLocal}</span>
               <button
                 className="danger-button"
                 disabled={workingAction !== null}
@@ -1024,7 +1054,7 @@ export function App(): React.JSX.Element {
                 type="button"
               >
                 {pixel ? <PixelIcon name="skull" /> : <Trash2 size={13} />}
-                {workingAction === 'delete' ? 'Deleting' : 'Delete imported data'}
+                {workingAction === 'delete' ? c.deleting : c.deleteImportedData}
               </button>
             </div>
           </footer>
@@ -1092,7 +1122,13 @@ function ChartTooltip({
   label,
   granularity,
   splitByClient,
-}: Record<string, unknown> & { granularity: TrendGranularity; splitByClient: boolean }) {
+  language,
+}: Record<string, unknown> & {
+  granularity: TrendGranularity;
+  splitByClient: boolean;
+  language: Language;
+}) {
+  const c = copy[language];
   const points = payload as
     | Array<{
         value: number;
@@ -1107,7 +1143,7 @@ function ChartTooltip({
   if (splitByClient) {
     return (
       <div className="chart-tooltip">
-        <span>{formatTrendLabel(String(label), granularity, true)}</span>
+        <span>{formatTrendLabel(String(label), granularity, true, language)}</span>
         <div className="chart-tooltip-series">
           {points
             .filter((point) => point.value > 0)
@@ -1117,9 +1153,11 @@ function ChartTooltip({
                 <div className="chart-tooltip-row" key={client}>
                   <i style={{ backgroundColor: point.color }} />
                   <span>{point.name}</span>
-                  <strong>{formatTokens(point.value)}</strong>
+                  <strong>{formatTokens(point.value, language)}</strong>
                   {granularity === 'minute' ? (
-                    <small>Actual: {formatTokens(point.payload.tokensByClient[client] ?? 0)}</small>
+                    <small>
+                      {c.actual(formatTokens(point.payload.tokensByClient[client] ?? 0, language))}
+                    </small>
                   ) : null}
                 </div>
               );
@@ -1132,10 +1170,10 @@ function ChartTooltip({
   const point = points[0];
   return (
     <div className="chart-tooltip">
-      <span>{formatTrendLabel(String(label), granularity, true)}</span>
-      <strong>{formatTokens(point.value)}</strong>
+      <span>{formatTrendLabel(String(label), granularity, true, language)}</span>
+      <strong>{formatTokens(point.value, language)}</strong>
       {granularity === 'minute' ? (
-        <small>Actual minute: {formatTokens(point.payload.tokens)}</small>
+        <small>{c.actualMinute(formatTokens(point.payload.tokens, language))}</small>
       ) : null}
     </div>
   );
@@ -1150,33 +1188,41 @@ function cacheHitRatio(cacheReadTokens: number, uncachedInputTokens: number): nu
   return measuredInput === 0 ? null : cacheReadTokens / measuredInput;
 }
 
-function formatCacheRate(value: number): string {
-  return new Intl.NumberFormat(undefined, { style: 'percent', maximumFractionDigits: 1 }).format(
-    value,
-  );
+function formatCacheRate(value: number, language: Language = 'en'): string {
+  return new Intl.NumberFormat(localeOf(language), {
+    style: 'percent',
+    maximumFractionDigits: 1,
+  }).format(value);
 }
 
-function formatPercent(value: number): string {
-  return new Intl.NumberFormat(undefined, { style: 'percent', maximumFractionDigits: 0 }).format(
-    value,
-  );
+function formatPercent(value: number, language: Language = 'en'): string {
+  return new Intl.NumberFormat(localeOf(language), {
+    style: 'percent',
+    maximumFractionDigits: 0,
+  }).format(value);
 }
 
-function formatInteger(value: number): string {
-  return new Intl.NumberFormat().format(value);
+function formatInteger(value: number, language: Language = 'en'): string {
+  return new Intl.NumberFormat(localeOf(language)).format(value);
 }
 
-function formatCompact(value: number): string {
-  return new Intl.NumberFormat(undefined, { notation: 'compact', maximumFractionDigits: 1 }).format(
-    value,
-  );
+function formatCompact(value: number, language: Language = 'en'): string {
+  return new Intl.NumberFormat(localeOf(language), {
+    notation: 'compact',
+    maximumFractionDigits: 1,
+  }).format(value);
 }
 
-function formatTokens(value: number): string {
-  return value < 10_000 ? formatInteger(value) : formatCompact(value);
+function formatTokens(value: number, language: Language = 'en'): string {
+  return value < 10_000 ? formatInteger(value, language) : formatCompact(value, language);
 }
 
-function formatTrendLabel(value: string, granularity: TrendGranularity, detailed = false): string {
+function formatTrendLabel(
+  value: string,
+  granularity: TrendGranularity,
+  detailed = false,
+  language: Language = 'en',
+): string {
   const date = new Date(granularity === 'minute' ? value : `${value}T00:00:00`);
   if (Number.isNaN(date.getTime())) return value;
 
@@ -1186,11 +1232,11 @@ function formatTrendLabel(value: string, granularity: TrendGranularity, detailed
         ? { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' }
         : { hour: '2-digit', minute: '2-digit' }
       : { month: 'short', day: 'numeric' };
-  return new Intl.DateTimeFormat(undefined, options).format(date);
+  return new Intl.DateTimeFormat(localeOf(language), options).format(date);
 }
 
-function formatCost(microusd: number): string {
-  return new Intl.NumberFormat(undefined, {
+function formatCost(microusd: number, language: Language = 'en'): string {
+  return new Intl.NumberFormat(localeOf(language), {
     style: 'currency',
     currency: 'USD',
     minimumFractionDigits: 2,
@@ -1198,8 +1244,8 @@ function formatCost(microusd: number): string {
   }).format(microusd / 1_000_000);
 }
 
-function formatDateTime(value: string): string {
-  return new Intl.DateTimeFormat(undefined, {
+function formatDateTime(value: string, language: Language = 'en'): string {
+  return new Intl.DateTimeFormat(localeOf(language), {
     month: 'short',
     day: 'numeric',
     hour: '2-digit',
@@ -1207,17 +1253,14 @@ function formatDateTime(value: string): string {
   }).format(new Date(value));
 }
 
-function syncLabel(value: string | null): string {
-  if (!value) return 'not synchronized yet';
+function syncLabel(value: string | null, language: Language = 'en'): string {
+  const c = copy[language];
+  if (!value) return c.notSynchronizedYet;
   const parsed = Date.parse(value);
-  if (Number.isNaN(parsed)) return 'not synchronized yet';
+  if (Number.isNaN(parsed)) return c.notSynchronizedYet;
   const seconds = Math.max(0, Math.round((Date.now() - parsed) / 1000));
-  if (seconds < 60) return 'just now';
-  if (seconds < 3600) return `${Math.floor(seconds / 60)}m ago`;
-  if (seconds < 86_400) return `${Math.floor(seconds / 3600)}h ago`;
-  return `${Math.floor(seconds / 86_400)}d ago`;
-}
-
-function errorMessage(_cause: unknown): string {
-  return 'Local operation failed. Check file access and try again.';
+  if (seconds < 60) return c.justNow;
+  if (seconds < 3600) return c.minutesAgo(Math.floor(seconds / 60));
+  if (seconds < 86_400) return c.hoursAgo(Math.floor(seconds / 3600));
+  return c.daysAgo(Math.floor(seconds / 86_400));
 }
