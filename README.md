@@ -12,18 +12,26 @@
 
 </div>
 
-![Personal Usage Monitor — 像素 RPG HUD 主题](docs/preview/pixel-rpg.png)
+![Personal Usage Monitor 操作演示：切换统计时段、中英文界面、双主题与迷你 HUD](docs/preview/demo.gif)
 
 <details>
-<summary><strong>展开查看更多界面：桌面迷你 HUD &amp; 经典深色主题</strong></summary>
+<summary><strong>展开查看更多界面截图</strong></summary>
 
-#### 桌面迷你 HUD 模式
+#### 简体中文 · 像素 RPG HUD
 
-![桌面迷你 HUD 模式](docs/preview/pixel-hud.png)
+![像素 RPG HUD 的今日用量、Token 构成与缓存命中率](docs/preview/pixel-rpg-zh.png)
 
-#### 经典深色主题
+#### 简体中文 · 经典深色
 
-![经典深色主题](docs/preview/classic-dark.png)
+![经典深色主题下的 30 天 Token 趋势](docs/preview/classic-dark-zh.png)
+
+#### 桌面迷你 HUD
+
+![迷你 HUD 中的 Token 用量、等效费用、用量事件与缓存命中率](docs/preview/pixel-hud.png)
+
+#### English UI
+
+![Pixel RPG HUD showing token usage and cache hit rates](docs/preview/pixel-rpg.png)
 
 </details>
 
@@ -86,3 +94,9 @@ pnpm package:win     # 在 release/ 生成 Windows x64 安装包与便携压缩�
 | [架构决策记录 (ADR)](docs/adr/)         | 关键设计决策记录   |
 | [价格目录](src/main/pricing/catalog.ts) | API 等效费用定价表 |
 | [MIT License](LICENSE)                  | 开源许可协议       |
+
+## 贡献者
+
+<a href="https://github.com/HHN224/toeken-monitor/graphs/contributors">
+  <img src="https://contrib.rocks/image?repo=HHN224/toeken-monitor" alt="Contributors" />
+</a>
