@@ -3,6 +3,9 @@ import { z } from 'zod';
 import type { DashboardOverview, RangePreset } from './dashboard';
 import type { DeleteResult, ExportResult } from './data-management';
 
+export const LanguageSchema = z.enum(['en', 'zh']);
+export type Language = z.infer<typeof LanguageSchema>;
+
 export const agentClientIds = [
   'opencode',
   'pi',
@@ -133,6 +136,7 @@ export type BootstrapState = z.infer<typeof BootstrapStateSchema>;
 
 export interface UsageMonitorApi {
   getBootstrapState(): Promise<BootstrapState>;
+  setLanguage?(language: Language): void;
   getOverview(range: RangePreset): Promise<DashboardOverview>;
   refresh(range: RangePreset): Promise<DashboardOverview>;
   exportCsv(range: RangePreset): Promise<ExportResult>;

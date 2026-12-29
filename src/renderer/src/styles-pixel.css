@@ -14,7 +14,8 @@
   --px-amber: #ff9e44;
   --px-line: #403861;
   font-family:
-    'Silkscreen', 'Press Start 2P', 'JetBrains Mono', 'Cascadia Mono', 'Consolas', monospace;
+    'Silkscreen', 'Press Start 2P', 'JetBrains Mono', 'Cascadia Mono', 'Consolas',
+    'Microsoft YaHei UI', 'Microsoft YaHei', 'PingFang SC', 'Noto Sans CJK SC', monospace;
   color: var(--px-ink);
   background: var(--px-bg);
   font-variant-numeric: tabular-nums;

@@ -4,11 +4,13 @@ import {
   AddCustomSourceInputSchema,
   AgentClientIdSchema,
   BootstrapStateSchema,
+  LanguageSchema,
   PickSourcePathKindSchema,
   PickSourcePathResultSchema,
   type AddCustomSourceInput,
   type AgentClientId,
   type BootstrapState,
+  type Language,
   type PickSourcePathKind,
   type PickSourcePathResult,
   type UsageMonitorApi,
@@ -30,6 +32,10 @@ const api: UsageMonitorApi = {
   async getBootstrapState(): Promise<BootstrapState> {
     const result: unknown = await ipcRenderer.invoke('app:get-bootstrap-state');
     return BootstrapStateSchema.parse(result);
+  },
+
+  setLanguage(language: Language): void {
+    ipcRenderer.send('app:set-language', LanguageSchema.parse(language));
   },
 
   async getOverview(range: RangePreset): Promise<DashboardOverview> {

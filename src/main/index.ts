@@ -8,8 +8,10 @@ import {
   AddCustomSourceInputSchema,
   AgentClientIdSchema,
   BootstrapStateSchema,
+  LanguageSchema,
   PickSourcePathKindSchema,
   PickSourcePathResultSchema,
+  type Language,
 } from '../shared/contracts';
 import { DeleteResultSchema, ExportResultSchema } from '../shared/data-management';
 import { DashboardOverviewSchema, RangePresetSchema } from '../shared/dashboard';
@@ -25,6 +27,26 @@ let mainWindow: BrowserWindow | null = null;
 
 let runtime: ApplicationRuntime | null = null;
 let stopping = false;
+let language: Language = 'en';
+
+const dialogCopy = {
+  en: {
+    csvFiles: 'CSV files',
+    exportUsageMetadata: 'Export usage metadata',
+    selectAgentDirectory: 'Select agent session directory',
+    selectAgentLogOrSqlite: 'Select agent session log or SQLite file',
+    unableToLoadDashboard: 'Unable to load the dashboard.',
+    unableToInitialize: 'Unable to initialize local usage monitoring.',
+  },
+  zh: {
+    csvFiles: 'CSV 文件',
+    exportUsageMetadata: '导出用量元数据',
+    selectAgentDirectory: '选择 Agent 会话目录',
+    selectAgentLogOrSqlite: '选择 Agent 会话日志或 SQLite 文件',
+    unableToLoadDashboard: '无法加载面板。',
+    unableToInitialize: '无法初始化本地用量监控。',
+  },
+} as const;
 
 function handle(channel: string, action: (...args: unknown[]) => unknown): void {
   ipcMain.handle(channel, async (event, ...args: unknown[]) => {
@@ -48,6 +70,11 @@ function handle(channel: string, action: (...args: unknown[]) => unknown): void 
 }
 
 function registerIpcHandlers(application: ApplicationRuntime): void {
+  ipcMain.on('app:set-language', (event, input: unknown) => {
+    if (event.sender !== mainWindow?.webContents) return;
+    const parsed = LanguageSchema.safeParse(input);
+    if (parsed.success) language = parsed.data;
+  });
   handle('app:get-bootstrap-state', () => BootstrapStateSchema.parse(application.bootstrap()));
   handle('dashboard:get-overview', (range: unknown) =>
     DashboardOverviewSchema.parse(application.overview(RangePresetSchema.parse(range))),
@@ -62,9 +89,9 @@ function registerIpcHandlers(application: ApplicationRuntime): void {
     const exported = application.exportCsv(preset);
     const date = new Date().toISOString().slice(0, 10);
     const result = await dialog.showSaveDialog({
-      title: 'Export usage metadata',
+      title: dialogCopy[language].exportUsageMetadata,
       defaultPath: join(app.getPath('documents'), `usage-monitor-${preset}-${date}.csv`),
-      filters: [{ name: 'CSV files', extensions: ['csv'] }],
+      filters: [{ name: dialogCopy[language].csvFiles, extensions: ['csv'] }],
       properties: ['createDirectory', 'showOverwriteConfirmation'],
     });
     if (result.canceled || !result.filePath) {
@@ -90,8 +117,8 @@ function registerIpcHandlers(application: ApplicationRuntime): void {
     const result = await dialog.showOpenDialog({
       title:
         parsedKind === 'directory'
-          ? 'Select agent session directory'
-          : 'Select agent session log or SQLite file',
+          ? dialogCopy[language].selectAgentDirectory
+          : dialogCopy[language].selectAgentLogOrSqlite,
       properties: [parsedKind === 'directory' ? 'openDirectory' : 'openFile'],
     });
     const selected = result.canceled ? null : (result.filePaths[0] ?? null);
@@ -143,7 +170,7 @@ function createWindow(): BrowserWindow {
   window.webContents.on('will-navigate', (event) => event.preventDefault());
   window.webContents.on('will-redirect', (event) => event.preventDefault());
   void window.loadURL(page).catch(() => {
-    dialog.showErrorBox('Personal Usage Monitor', 'Unable to load the dashboard.');
+    dialog.showErrorBox('Personal Usage Monitor', dialogCopy[language].unableToLoadDashboard);
     app.quit();
   });
 
@@ -153,6 +180,7 @@ function createWindow(): BrowserWindow {
 app
   .whenReady()
   .then(async () => {
+    language = app.getLocale().toLowerCase().startsWith('zh') ? 'zh' : 'en';
     secureSession(session.defaultSession, page, join(__dirname, '../renderer'));
     runtime = await ApplicationRuntime.create(app.getPath('userData'), homedir(), app.getVersion());
     registerIpcHandlers(runtime);
@@ -164,7 +192,7 @@ app
     });
   })
   .catch(() => {
-    dialog.showErrorBox('Personal Usage Monitor', 'Unable to initialize local usage monitoring.');
+    dialog.showErrorBox('Personal Usage Monitor', dialogCopy[language].unableToInitialize);
     app.quit();
   });
 

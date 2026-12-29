@@ -123,6 +123,7 @@ describe('App', () => {
     localStorage.clear();
     window.usageMonitor = {
       getBootstrapState: vi.fn().mockResolvedValue(bootstrap),
+      setLanguage: vi.fn(),
       getOverview: vi.fn().mockResolvedValue(overview),
       refresh: vi.fn().mockResolvedValue(overview),
       exportCsv: vi.fn().mockResolvedValue({ canceled: false, rows: 12, fileName: 'usage.csv' }),
@@ -296,5 +297,65 @@ describe('App', () => {
     ).toBeInTheDocument();
     expect(screen.getByText('0/6 PARTY READY')).toBeInTheDocument();
     expect(screen.getByRole('progressbar')).toHaveAttribute('aria-valuenow', '100');
+  });
+
+  it('renders the Simplified Chinese dashboard, tells the shell, and remembers the switch', async () => {
+    localStorage.setItem('usage-monitor:language', 'zh');
+    const { unmount } = render(<App />);
+
+    expect(await screen.findByText('归一化 Token')).toBeInTheDocument();
+    expect(screen.getByText('API 等效费用')).toBeInTheDocument();
+    expect(screen.getByText('用量事件')).toBeInTheDocument();
+    expect(screen.getByText('今日 Token 动态')).toBeInTheDocument();
+    expect(screen.getByText('缓存命中率')).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Lv.4 新手抄写员' })).toBeInTheDocument();
+    expect(screen.getByText('距 Lv.5 还需 35,000 Token')).toBeInTheDocument();
+    expect(screen.getByText('1/6 队伍就绪')).toBeInTheDocument();
+    expect(screen.getByLabelText('冒险者状态')).toBeInTheDocument();
+    expect(screen.getByLabelText('Token 战利品')).toBeInTheDocument();
+    expect(document.documentElement.lang).toBe('zh-CN');
+    expect(window.usageMonitor.setLanguage).toHaveBeenCalledWith('zh');
+
+    fireEvent.click(screen.getByRole('button', { name: '像素 RPG' }));
+    expect(screen.getByRole('heading', { name: '用量总览' })).toBeInTheDocument();
+    expect(screen.getByText('每个 Agent，一份真实的用量全景。')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: '经典' }));
+    expect(screen.getByLabelText('Token 战利品')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'EN' }));
+    expect(screen.getByText('Normalized tokens')).toBeInTheDocument();
+    expect(document.documentElement.lang).toBe('en');
+    expect(localStorage.getItem('usage-monitor:language')).toBe('en');
+    expect(window.usageMonitor.setLanguage).toHaveBeenLastCalledWith('en');
+
+    unmount();
+    render(<App />);
+    expect(await screen.findByText('Normalized tokens')).toBeInTheDocument();
+    expect(localStorage.getItem('usage-monitor:language')).toBe('en');
+  });
+
+  it('opens in Chinese when the system language is Chinese and no preference is stored', async () => {
+    vi.spyOn(window.navigator, 'language', 'get').mockReturnValue('zh-CN');
+
+    render(<App />);
+
+    expect(await screen.findByText('归一化 Token')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'EN' })).toBeInTheDocument();
+    expect(localStorage.getItem('usage-monitor:language')).toBe('zh');
+  });
+
+  it('renders the custom-agent dialog in Chinese', async () => {
+    localStorage.setItem('usage-monitor:language', 'zh');
+    render(<App />);
+    await screen.findByText('归一化 Token');
+
+    fireEvent.click(screen.getByRole('button', { name: '添加 Agent' }));
+
+    const dialog = within(screen.getByRole('dialog', { name: '添加自定义 Agent 数据源' }));
+    expect(dialog.getByLabelText('Agent 显示名称')).toBeInTheDocument();
+    expect(dialog.getByLabelText('日志格式')).toHaveDisplayValue('通用 JSONL（自动识别）');
+    expect(dialog.getByLabelText('本地日志目录或文件')).toBeInTheDocument();
+    expect(dialog.getByRole('button', { name: '取消' })).toBeInTheDocument();
+    expect(dialog.getByRole('button', { name: '添加并同步' })).toBeDisabled();
   });
 });

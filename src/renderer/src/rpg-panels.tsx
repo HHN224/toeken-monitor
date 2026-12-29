@@ -3,8 +3,10 @@ import {
   type AgentClientId,
   type ClientDescriptor,
   type CollectorStatus,
+  type Language,
 } from '../../shared/contracts';
 import type { TokenBreakdown, TrendPoint } from '../../shared/dashboard';
+import { copy, localeOf } from './i18n';
 import { PixelIcon } from './pixel-icons';
 import { activityStrip, adventurerStats, tokenLoot } from './rpg-metrics';
 
@@ -64,49 +66,53 @@ export function StatusBanner({
   collectors,
   clients = builtinClients,
   compact,
+  language = 'en',
 }: {
   tokens: number;
   collectors: CollectorStatus[];
   clients?: readonly ClientDescriptor[];
   compact: boolean;
+  language?: Language;
 }) {
-  const { level, title, expProgress, nextLevelTokens } = adventurerStats(tokens);
+  const c = copy[language];
+  const { level, title, expProgress, nextLevelTokens } = adventurerStats(tokens, language);
   const ready = collectors.filter((item) => item.availability === 'available').length;
   return (
-    <section className="status-banner" aria-label="Adventurer status">
+    <section className="status-banner" aria-label={c.adventurerStatus}>
       <div className="adventurer">
         <h2>
           {!compact && <PixelIcon name="crown" size={32} />}
           <span>Lv.{level}</span> {title}
         </h2>
         <div className="exp-line">
-          EXP
+          {c.exp}
           <div
             className="exp-meter"
             role="progressbar"
-            aria-label="Experience"
+            aria-label={c.experience}
             aria-valuenow={Math.floor(expProgress * 100)}
           >
             <span style={{ width: `${expProgress * 100}%` }} />
           </div>
-          {nextLevelTokens === null ? 'MAX' : `${Math.floor(expProgress * 100)}%`}
+          {nextLevelTokens === null ? c.maxLevel : `${Math.floor(expProgress * 100)}%`}
         </div>
         {!compact && nextLevelTokens !== null && (
           <small>
-            {Math.ceil(nextLevelTokens - tokens).toLocaleString()} tokens to Lv.{level + 1}
+            {c.tokensToNextLevel(
+              Math.ceil(nextLevelTokens - tokens).toLocaleString(localeOf(language)),
+              level + 1,
+            )}
           </small>
         )}
       </div>
       {!compact && <Skyline />}
       <div className="party">
-        <strong>
-          {ready}/{clients.length} PARTY READY
-        </strong>
+        <strong>{c.partyReady(String(ready), String(clients.length))}</strong>
         <div className="party-members">
           {clients.map((client) => {
             const state =
               collectors.find((item) => item.id === client.id)?.availability ?? 'unknown';
-            const label = `${client.label} · ${state}`;
+            const label = `${client.label} · ${c.availability[state]}`;
             return (
               <span
                 key={client.id}
@@ -126,15 +132,26 @@ export function StatusBanner({
   );
 }
 
-export function TokenLootBar({ tokens }: { tokens: TokenBreakdown }) {
-  const loot = tokenLoot(tokens);
+export function TokenLootBar({
+  tokens,
+  language = 'en',
+}: {
+  tokens: TokenBreakdown;
+  language?: Language;
+}) {
+  const c = copy[language];
+  const loot = tokenLoot(tokens, language);
   return (
-    <section className="loot" aria-label="Token loot">
+    <section className="loot" aria-label={c.tokenLoot}>
       <div className="loot-heading">
-        <h3>Token loot</h3>
+        <h3>{c.tokenLoot}</h3>
         <div className="loot-legend">
           {loot.map(({ id, label, share, count }) => (
-            <span key={id} className={id} title={`${count.toLocaleString()} tokens`}>
+            <span
+              key={id}
+              className={id}
+              title={c.tokensCount(count.toLocaleString(localeOf(language)))}
+            >
               <i />
               {label} <strong>{Number((share * 100).toFixed(1))}%</strong>
             </span>
@@ -150,11 +167,22 @@ export function TokenLootBar({ tokens }: { tokens: TokenBreakdown }) {
   );
 }
 
-export function ActivityStrip({ trend }: { trend: TrendPoint[] }) {
+export function ActivityStrip({
+  trend,
+  language = 'en',
+}: {
+  trend: TrendPoint[];
+  language?: Language;
+}) {
+  const c = copy[language];
   return (
-    <div aria-label="Activity intensity" role="img" className="activity-strip">
+    <div aria-label={c.activityIntensity} role="img" className="activity-strip">
       {activityStrip(trend).map(({ tokens, intensity }, i) => (
-        <i key={i} data-intensity={intensity} title={`${tokens.toLocaleString()} tokens`} />
+        <i
+          key={i}
+          data-intensity={intensity}
+          title={c.tokensCount(tokens.toLocaleString(localeOf(language)))}
+        />
       ))}
     </div>
   );

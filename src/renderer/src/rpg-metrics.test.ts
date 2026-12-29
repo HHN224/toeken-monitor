@@ -67,3 +67,16 @@ it('bounds the activity strip and preserves raw activity, including zeroes', () 
   expect(activityStrip([{ tokens: 0 }])).toEqual([{ tokens: 0, intensity: 0 }]);
   expect(activityStrip([])).toEqual([]);
 });
+
+it('localizes adventurer titles and token loot labels', () => {
+  expect(adventurerStats(0, 'zh').title).toBe('新手抄写员');
+  expect(adventurerStats(96_040_000, 'zh').title).toBe('超频泰坦');
+  expect(
+    tokenLoot({ cacheRead: 4, uncachedInput: 2, cacheWrite: 1, output: 1 }, 'zh').map(
+      (item) => item.label,
+    ),
+  ).toEqual(['缓存读取', '未缓存输入', '缓存写入', '输出']);
+  expect(tokenLoot({ cacheRead: 4, uncachedInput: 2, cacheWrite: 1, output: 1 })[0]?.label).toBe(
+    'Cache read',
+  );
+});
