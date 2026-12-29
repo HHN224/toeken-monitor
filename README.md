@@ -12,14 +12,14 @@
 
 </div>
 
-![Personal Usage Monitor 操作演示：切换统计时段、中英文界面与双主题](docs/preview/demo.gif)
+![切换统计时段、语言和主题，展开贴边小窗并自选显示指标](docs/preview/demo.gif)
 
 <details>
 <summary><strong>展开查看更多界面截图</strong></summary>
 
-#### 贴边悬浮小窗（折叠 / 展开）
+#### 贴边小窗
 
-![贴边小窗的折叠和展开状态](docs/preview/edge-dock-zh.png)
+![贴边小窗折叠在屏幕右侧，展开后显示今日和近 7 天的 Token 用量](docs/preview/edge-dock-zh.png)
 
 #### 简体中文 · 像素 RPG HUD
 
