@@ -348,7 +348,6 @@ export function App(): React.JSX.Element {
 
   function toggleLanguage(): void {
     toggleLanguagePreference();
-    setError(false);
     setMessage(null);
   }
 

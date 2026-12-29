@@ -334,6 +334,38 @@ describe('App', () => {
     expect(localStorage.getItem('usage-monitor:language')).toBe('en');
   });
 
+  it('keeps a failed refresh visible across language switches until a successful retry', async () => {
+    localStorage.setItem('usage-monitor:language', 'en');
+    const week: DashboardOverview = { ...overview, range: '7d', trendGranularity: 'day' };
+    vi.mocked(window.usageMonitor.refresh)
+      .mockRejectedValueOnce(new Error('Refresh failed'))
+      .mockResolvedValueOnce(week);
+
+    render(<App />);
+    await screen.findByText("Today's token activity");
+    expect(window.usageMonitor.getOverview).toHaveBeenCalledWith('today');
+
+    vi.mocked(window.usageMonitor.getOverview).mockResolvedValueOnce(week);
+    fireEvent.click(screen.getByRole('button', { name: '7 days' }));
+    await screen.findByText('Token trend');
+    fireEvent.click(screen.getByRole('button', { name: 'Refresh' }));
+    expect(await screen.findByText('Refresh failed')).toBeVisible();
+    expect(window.usageMonitor.refresh).toHaveBeenCalledWith('7d');
+
+    fireEvent.click(screen.getByRole('button', { name: '中文' }));
+    expect(screen.getByText('刷新失败')).toBeVisible();
+    expect(screen.queryByText('Refresh failed')).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'EN' }));
+    expect(screen.getByText('Refresh failed')).toBeVisible();
+    expect(screen.queryByText('刷新失败')).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Refresh' }));
+    expect(await screen.findByRole('button', { name: 'Refresh' })).toBeEnabled();
+    expect(window.usageMonitor.refresh).toHaveBeenCalledTimes(2);
+    expect(screen.queryByText('Refresh failed')).not.toBeInTheDocument();
+  });
+
   it('opens in Chinese when the system language is Chinese and no preference is stored', async () => {
     vi.spyOn(window.navigator, 'language', 'get').mockReturnValue('zh-CN');
 
