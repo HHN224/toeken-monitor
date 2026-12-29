@@ -4,13 +4,11 @@ import {
   AddCustomSourceInputSchema,
   AgentClientIdSchema,
   BootstrapStateSchema,
-  LanguageSchema,
   PickSourcePathKindSchema,
   PickSourcePathResultSchema,
   type AddCustomSourceInput,
   type AgentClientId,
   type BootstrapState,
-  type Language,
   type PickSourcePathKind,
   type PickSourcePathResult,
   type UsageMonitorApi,
@@ -28,14 +26,43 @@ import {
   type RangePreset,
 } from '../shared/dashboard';
 
+import {
+  AppearanceSchema,
+  DockCommandSchema,
+  DockStateSchema,
+  DockSummarySchema,
+  type EdgeDockApi,
+} from '../shared/dock';
+
+const dockApi: EdgeDockApi = {
+  command(input) {
+    ipcRenderer.send('dock:command', DockCommandSchema.parse(input));
+  },
+  subscribe(listener) {
+    const onState = (_event: unknown, state: unknown) => listener(DockStateSchema.parse(state));
+    ipcRenderer.on('dock:state', onState);
+    ipcRenderer.send('dock:ready');
+    return () => {
+      ipcRenderer.off('dock:state', onState);
+    };
+  },
+  async getSummary(refresh = false) {
+    const summary: unknown = await ipcRenderer.invoke('dashboard:get-dock-summary', refresh);
+    return DockSummarySchema.parse(summary);
+  },
+};
+
 const api: UsageMonitorApi = {
   async getBootstrapState(): Promise<BootstrapState> {
     const result: unknown = await ipcRenderer.invoke('app:get-bootstrap-state');
     return BootstrapStateSchema.parse(result);
   },
 
-  setLanguage(language: Language): void {
-    ipcRenderer.send('app:set-language', LanguageSchema.parse(language));
+  setAppearance(appearance) {
+    ipcRenderer.send('app:set-appearance', AppearanceSchema.parse(appearance));
+  },
+  openDock() {
+    ipcRenderer.send('dock:open');
   },
 
   async getOverview(range: RangePreset): Promise<DashboardOverview> {
@@ -97,4 +124,7 @@ const api: UsageMonitorApi = {
   },
 };
 
-if (process.isMainFrame) contextBridge.exposeInMainWorld('usageMonitor', api);
+if (process.isMainFrame) {
+  if (process.argv.includes('--edge-dock')) contextBridge.exposeInMainWorld('edgeDock', dockApi);
+  else contextBridge.exposeInMainWorld('usageMonitor', api);
+}

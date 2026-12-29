@@ -123,7 +123,8 @@ describe('App', () => {
     localStorage.clear();
     window.usageMonitor = {
       getBootstrapState: vi.fn().mockResolvedValue(bootstrap),
-      setLanguage: vi.fn(),
+      setAppearance: vi.fn(),
+      openDock: vi.fn(),
       getOverview: vi.fn().mockResolvedValue(overview),
       refresh: vi.fn().mockResolvedValue(overview),
       exportCsv: vi.fn().mockResolvedValue({ canceled: false, rows: 12, fileName: 'usage.csv' }),
@@ -244,26 +245,12 @@ describe('App', () => {
     expect(document.documentElement.dataset.crt).toBe('on');
   });
 
-  it('persists a compact HUD with stats, cache, EXP and six party indicators', async () => {
-    const { unmount } = render(<App />);
-    await screen.findByText("Today's token activity");
-    fireEvent.click(screen.getByRole('button', { name: 'HUD' }));
-    expect(localStorage.getItem('usage-monitor:hud')).toBe('hud');
-    expect(screen.queryByText("Today's token activity")).not.toBeInTheDocument();
-    expect(screen.queryByText('Delete imported data')).not.toBeInTheDocument();
-    const summary = within(screen.getByLabelText('Usage summary'));
-    expect(summary.getAllByRole('article')).toHaveLength(4);
-    expect(summary.getByText('78.9%')).toBeInTheDocument();
-    const status = within(screen.getByLabelText('Adventurer status'));
-    expect(status.getAllByRole('img')).toHaveLength(6);
-    expect(status.getByRole('img', { name: 'Codex · available' })).toBeInTheDocument();
-    expect(status.getByRole('progressbar')).toHaveAttribute('aria-valuenow', '50');
-    unmount();
+  it('opens the dedicated Edge Dock and preserves the full dashboard', async () => {
     render(<App />);
-    await screen.findByText('1/6 PARTY READY');
-    fireEvent.click(screen.getByRole('button', { name: 'FULL' }));
+    await screen.findByText("Today's token activity");
+    fireEvent.click(screen.getByRole('button', { name: 'Edge Dock' }));
+    expect(window.usageMonitor.openDock).toHaveBeenCalledOnce();
     expect(screen.getByText("Today's token activity")).toBeInTheDocument();
-    expect(localStorage.getItem('usage-monitor:hud')).toBe('full');
   });
 
   it('renders proportional token loot with a four-part legend', async () => {
@@ -314,7 +301,9 @@ describe('App', () => {
     expect(screen.getByLabelText('冒险者状态')).toBeInTheDocument();
     expect(screen.getByLabelText('Token 战利品')).toBeInTheDocument();
     expect(document.documentElement.lang).toBe('zh-CN');
-    expect(window.usageMonitor.setLanguage).toHaveBeenCalledWith('zh');
+    expect(window.usageMonitor.setAppearance).toHaveBeenCalledWith(
+      expect.objectContaining({ language: 'zh' }),
+    );
 
     fireEvent.click(screen.getByRole('button', { name: '像素 RPG' }));
     expect(screen.getByRole('heading', { name: '用量总览' })).toBeInTheDocument();
@@ -326,7 +315,9 @@ describe('App', () => {
     expect(screen.getByText('Normalized tokens')).toBeInTheDocument();
     expect(document.documentElement.lang).toBe('en');
     expect(localStorage.getItem('usage-monitor:language')).toBe('en');
-    expect(window.usageMonitor.setLanguage).toHaveBeenLastCalledWith('en');
+    expect(window.usageMonitor.setAppearance).toHaveBeenLastCalledWith(
+      expect.objectContaining({ language: 'en' }),
+    );
 
     unmount();
     render(<App />);

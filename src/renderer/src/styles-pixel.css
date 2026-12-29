@@ -463,8 +463,7 @@
   .cache-summary {
     margin-top: 18px;
   }
-  .cache-summary > div:first-child strong,
-  .hud-cache strong {
+  .cache-summary > div:first-child strong {
     color: var(--px-hp);
   }
   .cache-summary-copy strong,
@@ -503,49 +502,6 @@
     align-items: center;
     gap: 10px;
   }
-  .compact .status-banner {
-    gap: 24px;
-    padding: 10px 16px;
-    margin-bottom: 10px;
-  }
-  .compact .adventurer {
-    display: flex;
-    align-items: center;
-    gap: 24px;
-    min-width: 0;
-    padding: 0;
-  }
-  .compact h2,
-  .compact .exp-line {
-    font-size: 16px;
-    margin: 0;
-  }
-  .compact .exp-line {
-    flex: 1;
-  }
-  .compact .party {
-    display: flex;
-    align-items: center;
-  }
-  .compact .metric-grid {
-    gap: 10px;
-  }
-  .compact .metric-card {
-    min-height: 0;
-    padding: 10px 14px;
-    gap: 10px;
-  }
-  .compact .metric-icon svg {
-    width: 32px;
-    height: 32px;
-  }
-  .compact .metric-card strong {
-    font-size: 20px;
-  }
-  .compact .topbar {
-    margin-bottom: 10px;
-  }
-
   @media (max-width: 1120px) {
     .app-shell {
       width: calc(100% - 32px);
@@ -580,16 +536,6 @@
     .skyline {
       display: none;
     }
-    .compact .status-banner,
-    .compact .adventurer {
-      flex-wrap: wrap;
-    }
-    .compact .exp-line {
-      min-width: 160px;
-    }
-    .compact .metric-grid {
-      grid-template-columns: repeat(2, minmax(0, 1fr));
-    }
     .metric-card {
       flex-wrap: wrap;
     }
@@ -612,8 +558,7 @@
     .adventurer h2 {
       flex-wrap: wrap;
     }
-    .metric-grid,
-    .compact .metric-grid {
+    .metric-grid {
       grid-template-columns: 1fr;
     }
     .trend-heading-actions {

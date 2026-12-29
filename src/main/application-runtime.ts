@@ -75,6 +75,10 @@ export class ApplicationRuntime {
     };
   }
 
+  public dockSummary() {
+    return this.dashboard.dockSummary();
+  }
+
   public overview(range: RangePreset): DashboardOverview {
     return this.dashboard.overview(range);
   }

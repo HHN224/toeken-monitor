@@ -3,18 +3,21 @@ import { homedir } from 'node:os';
 import { basename, join } from 'node:path';
 
 import { app, BrowserWindow, dialog, ipcMain, protocol, session } from 'electron';
+import { z } from 'zod';
 
 import {
   AddCustomSourceInputSchema,
   AgentClientIdSchema,
   BootstrapStateSchema,
-  LanguageSchema,
   PickSourcePathKindSchema,
   PickSourcePathResultSchema,
   type Language,
 } from '../shared/contracts';
 import { DeleteResultSchema, ExportResultSchema } from '../shared/data-management';
 import { DashboardOverviewSchema, RangePresetSchema } from '../shared/dashboard';
+import { AppearanceSchema, DockCommandSchema, DockSummarySchema } from '../shared/dock';
+import { isTrustedFrame, securePreferences } from './window-policy';
+import { DockController } from './dock-controller';
 import { ApplicationRuntime } from './application-runtime';
 import { displayPath, isLocalWorkspace } from './security/privacy';
 import { rendererPage, secureSession } from './security/renderer-policy';
@@ -23,6 +26,8 @@ protocol.registerSchemesAsPrivileged([
   { scheme: 'monitor', privileges: { standard: true, secure: true } },
 ]);
 const page = rendererPage(app.isPackaged, process.env.ELECTRON_RENDERER_URL);
+const icon = join(app.getAppPath(), 'build/icon.png');
+let dock: DockController | null = null;
 let mainWindow: BrowserWindow | null = null;
 
 let runtime: ApplicationRuntime | null = null;
@@ -48,18 +53,20 @@ const dialogCopy = {
   },
 } as const;
 
-function handle(channel: string, action: (...args: unknown[]) => unknown): void {
+type Role = 'main' | 'dock';
+
+function trusted(event: Electron.IpcMainEvent | Electron.IpcMainInvokeEvent, role: Role) {
+  const sender = role === 'main' ? mainWindow?.webContents : dock?.contents;
+  return isTrustedFrame(event, sender, page);
+}
+
+function handle(
+  channel: string,
+  action: (...args: unknown[]) => unknown,
+  role: Role = 'main',
+): void {
   ipcMain.handle(channel, async (event, ...args: unknown[]) => {
-    const frame = event.senderFrame;
-    if (
-      !mainWindow ||
-      event.sender !== mainWindow.webContents ||
-      !frame ||
-      frame !== event.sender.mainFrame ||
-      frame.url !== page
-    ) {
-      throw new Error('Untrusted renderer.');
-    }
+    if (!trusted(event, role)) throw new Error('Untrusted renderer.');
     try {
       return await action(...args);
     } catch {
@@ -70,11 +77,33 @@ function handle(channel: string, action: (...args: unknown[]) => unknown): void 
 }
 
 function registerIpcHandlers(application: ApplicationRuntime): void {
-  ipcMain.on('app:set-language', (event, input: unknown) => {
-    if (event.sender !== mainWindow?.webContents) return;
-    const parsed = LanguageSchema.safeParse(input);
-    if (parsed.success) language = parsed.data;
+  ipcMain.on('app:set-appearance', (event, input: unknown) => {
+    if (!trusted(event, 'main')) return;
+    const parsed = AppearanceSchema.safeParse(input);
+    if (parsed.success) {
+      language = parsed.data.language;
+      dock?.setAppearance(parsed.data);
+    }
   });
+  ipcMain.on('dock:open', (event) => {
+    if (trusted(event, 'main')) dock?.open();
+  });
+  ipcMain.on('dock:ready', (event) => {
+    if (trusted(event, 'dock')) dock?.publish();
+  });
+  ipcMain.on('dock:command', (event, input: unknown) => {
+    if (!trusted(event, 'dock')) return;
+    const command = DockCommandSchema.safeParse(input);
+    if (command.success) dock?.command(command.data);
+  });
+  handle(
+    'dashboard:get-dock-summary',
+    async (refresh: unknown = false) => {
+      if (z.boolean().parse(refresh)) await application.refresh();
+      return DockSummarySchema.parse(application.dockSummary());
+    },
+    'dock',
+  );
   handle('app:get-bootstrap-state', () => BootstrapStateSchema.parse(application.bootstrap()));
   handle('dashboard:get-overview', (range: unknown) =>
     DashboardOverviewSchema.parse(application.overview(RangePresetSchema.parse(range))),
@@ -143,6 +172,13 @@ function registerIpcHandlers(application: ApplicationRuntime): void {
   });
 }
 
+function loadRenderer(window: BrowserWindow) {
+  window.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
+  window.webContents.on('will-navigate', (event) => event.preventDefault());
+  window.webContents.on('will-redirect', (event) => event.preventDefault());
+  return window.loadURL(page);
+}
+
 function createWindow(): BrowserWindow {
   const window = new BrowserWindow({
     width: 1360,
@@ -150,26 +186,21 @@ function createWindow(): BrowserWindow {
     minWidth: 1024,
     minHeight: 680,
     show: false,
-    icon: join(app.getAppPath(), 'build/icon.png'),
+    icon,
     backgroundColor: '#0c1017',
     autoHideMenuBar: true,
-    webPreferences: {
-      preload: join(__dirname, '../preload/index.cjs'),
-      contextIsolation: true,
-      nodeIntegration: false,
-      sandbox: true,
-    },
+    webPreferences: securePreferences(),
   });
 
   mainWindow = window;
+  dock = new DockController(window, icon, loadRenderer, { language, theme: 'pixel' });
   window.once('closed', () => {
     mainWindow = null;
+    dock?.dispose();
+    dock = null;
   });
   window.once('ready-to-show', () => window.show());
-  window.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
-  window.webContents.on('will-navigate', (event) => event.preventDefault());
-  window.webContents.on('will-redirect', (event) => event.preventDefault());
-  void window.loadURL(page).catch(() => {
+  void loadRenderer(window).catch(() => {
     dialog.showErrorBox('Personal Usage Monitor', dialogCopy[language].unableToLoadDashboard);
     app.quit();
   });
@@ -195,6 +226,8 @@ app
     dialog.showErrorBox('Personal Usage Monitor', dialogCopy[language].unableToInitialize);
     app.quit();
   });
+
+app.on('before-quit', () => dock?.dispose());
 
 app.on('window-all-closed', () => {
   if (stopping) return;

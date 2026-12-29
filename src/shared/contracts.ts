@@ -1,3 +1,4 @@
+import type { Appearance } from './dock';
 import { z } from 'zod';
 
 import type { DashboardOverview, RangePreset } from './dashboard';
@@ -136,7 +137,8 @@ export type BootstrapState = z.infer<typeof BootstrapStateSchema>;
 
 export interface UsageMonitorApi {
   getBootstrapState(): Promise<BootstrapState>;
-  setLanguage?(language: Language): void;
+  setAppearance(appearance: Appearance): void;
+  openDock(): void;
   getOverview(range: RangePreset): Promise<DashboardOverview>;
   refresh(range: RangePreset): Promise<DashboardOverview>;
   exportCsv(range: RangePreset): Promise<ExportResult>;

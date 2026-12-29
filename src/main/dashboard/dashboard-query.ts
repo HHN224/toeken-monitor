@@ -10,7 +10,39 @@ import {
   type TrendPoint,
 } from '../../shared/dashboard';
 import { agentClientIds, type AgentClientId } from '../../shared/contracts';
+import type { DockSummary } from '../../shared/dock';
 import { SourceRegistry } from '../collectors/source-registry';
+
+interface DockBucket {
+  age: number;
+  client: string;
+  events: number;
+  tokens: number;
+  cost: number | null;
+  cached: number;
+  uncached: number;
+}
+
+function summarize(buckets: DockBucket[]): DockSummary['today'] {
+  let tokens = 0,
+    events = 0,
+    cached = 0,
+    uncached = 0;
+  let costMicrousd: number | null = null;
+  for (const row of buckets) {
+    tokens += row.tokens;
+    events += row.events;
+    cached += row.cached;
+    uncached += row.uncached;
+    if (row.cost !== null) costMicrousd = (costMicrousd ?? 0) + row.cost;
+  }
+  return {
+    tokens,
+    events,
+    costMicrousd,
+    cacheRate: cached + uncached ? cached / (cached + uncached) : null,
+  };
+}
 
 interface AggregateRow {
   events: number;
@@ -29,6 +61,44 @@ export class DashboardQuery {
     private readonly database: DatabaseSync,
     private readonly sources = new SourceRegistry(database, homedir()),
   ) {}
+
+  public dockSummary(now = new Date()): DockSummary {
+    // One scan, with disjoint time buckets so the three totals share the same local midnight.
+    const rows = this.database
+      .prepare(
+        `
+      SELECT CASE WHEN occurred_at_utc >= ? THEN 0 WHEN occurred_at_utc >= ? THEN 1 ELSE 2 END AS age,
+             client, COUNT(*) AS events, COALESCE(SUM(normalized_total_tokens),0) AS tokens,
+             SUM(api_equivalent_cost_microusd) FILTER (WHERE price_status='priced') AS cost,
+             COALESCE(SUM(cache_read_tokens) FILTER (WHERE cache_read_status='known' AND uncached_input_status='known'),0) AS cached,
+             COALESCE(SUM(uncached_input_tokens) FILTER (WHERE cache_read_status='known' AND uncached_input_status='known'),0) AS uncached
+        FROM usage_event
+       WHERE occurred_at_utc >= ?
+       GROUP BY age, client
+    `,
+      )
+      .all(
+        startOfRange('today', now),
+        startOfRange('7d', now),
+        startOfRange('30d', now),
+      ) as unknown as DockBucket[];
+    const week = rows.filter((row) => row.age <= 1);
+    const totals = new Map<string, number>();
+    for (const row of week) totals.set(row.client, (totals.get(row.client) ?? 0) + row.tokens);
+    const clients = new Map(this.sources.listAllClients().map((client) => [client.id, client]));
+    const agents = [...totals]
+      .sort((a, b) => b[1] - a[1])
+      .slice(0, 4)
+      .map(([id, tokens]) => {
+        const client = clients.get(id);
+        return { id, tokens, label: client?.label ?? id, color: client?.color ?? '#8ba5ff' };
+      });
+    return {
+      today: summarize(week.filter((row) => row.age === 0)),
+      week: { ...summarize(week), agents },
+      month: summarize(rows),
+    };
+  }
 
   public overview(range: RangePreset): DashboardOverview {
     const start = startOfRange(range);
@@ -356,9 +426,9 @@ export class DashboardQuery {
   }
 }
 
-export function startOfRange(range: RangePreset): string | null {
+export function startOfRange(range: RangePreset, now = new Date()): string | null {
   if (range === 'all') return null;
-  const date = new Date();
+  const date = new Date(now);
   date.setHours(0, 0, 0, 0);
   if (range === '7d') date.setDate(date.getDate() - 6);
   if (range === '30d') date.setDate(date.getDate() - 29);

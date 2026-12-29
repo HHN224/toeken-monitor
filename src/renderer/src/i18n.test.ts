@@ -19,6 +19,13 @@ describe('i18n', () => {
     expect(localizeCollectorMessage('Unexpected diagnostic.', 'zh')).toBe('Unexpected diagnostic.');
   });
 
+  it('labels the dock and window controls in both languages', () => {
+    expect(copy.zh.edgeDock).toBe('贴边小窗');
+    expect(copy.en.edgeDock).toBe('Edge Dock');
+    expect(copy.zh.returnToMain).toBe('返回完整窗口');
+    expect(copy.en.collapseDock).toBe('Collapse to edge');
+  });
+
   it('keeps the English and Chinese catalogs structurally aligned', () => {
     expect(Object.keys(copy.zh).sort()).toEqual(Object.keys(copy.en).sort());
     for (const key of Object.keys(copy.en) as Array<keyof typeof copy.en>) {

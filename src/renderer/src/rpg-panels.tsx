@@ -14,9 +14,15 @@ export const clientLabels: Record<AgentClientId, string> = Object.fromEntries(
   builtinClients.map((client) => [client.id, client.label]),
 );
 
-function Skyline() {
+export function Skyline() {
   return (
-    <svg className="skyline" aria-hidden="true" viewBox="0 0 160 48" shapeRendering="crispEdges">
+    <svg
+      preserveAspectRatio="none"
+      className="skyline"
+      aria-hidden="true"
+      viewBox="0 0 160 48"
+      shapeRendering="crispEdges"
+    >
       {/* Moon and stars */}
       <path
         fill="#fff1b6"
@@ -65,13 +71,11 @@ export function StatusBanner({
   tokens,
   collectors,
   clients = builtinClients,
-  compact,
   language = 'en',
 }: {
   tokens: number;
   collectors: CollectorStatus[];
   clients?: readonly ClientDescriptor[];
-  compact: boolean;
   language?: Language;
 }) {
   const c = copy[language];
@@ -81,7 +85,7 @@ export function StatusBanner({
     <section className="status-banner" aria-label={c.adventurerStatus}>
       <div className="adventurer">
         <h2>
-          {!compact && <PixelIcon name="crown" size={32} />}
+          <PixelIcon name="crown" size={32} />
           <span>Lv.{level}</span> {title}
         </h2>
         <div className="exp-line">
@@ -96,7 +100,7 @@ export function StatusBanner({
           </div>
           {nextLevelTokens === null ? c.maxLevel : `${Math.floor(expProgress * 100)}%`}
         </div>
-        {!compact && nextLevelTokens !== null && (
+        {nextLevelTokens !== null && (
           <small>
             {c.tokensToNextLevel(
               Math.ceil(nextLevelTokens - tokens).toLocaleString(localeOf(language)),
@@ -105,7 +109,7 @@ export function StatusBanner({
           </small>
         )}
       </div>
-      {!compact && <Skyline />}
+      <Skyline />
       <div className="party">
         <strong>{c.partyReady(String(ready), String(clients.length))}</strong>
         <div className="party-members">
@@ -121,7 +125,7 @@ export function StatusBanner({
                 title={label}
                 aria-label={label}
               >
-                {!compact && <PixelIcon name={client.id} size={32} accentColor={client.color} />}
+                <PixelIcon name={client.id} size={32} accentColor={client.color} />
                 <i />
               </span>
             );
