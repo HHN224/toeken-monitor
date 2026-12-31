@@ -107,7 +107,11 @@ function launchWatcher(pids: number[], line: (value: string) => void, failed: ()
 export class FullscreenGuard {
   private stopWatcher?: () => void;
   private generation = 0;
+  private restarts = 0;
   private active: boolean | undefined;
+
+  /** Relaunch budget per start(), so a persistently failing watcher cannot loop forever. */
+  private static readonly maxRestarts = 3;
 
   constructor(
     private readonly change: (fullscreen: boolean) => void,
@@ -116,19 +120,36 @@ export class FullscreenGuard {
 
   start(pids: number[]): void {
     if (this.stopWatcher) return;
+    this.restarts = 0;
+    this.startWatcher(pids);
+  }
+
+  private startWatcher(pids: number[]): void {
     const generation = ++this.generation;
     const update = (value: boolean) => {
       if (generation !== this.generation || value === this.active) return;
       this.active = value;
       this.change(value);
     };
-    this.stopWatcher = this.launch(
+    const stop = this.launch(
       pids,
       (line) => {
         if (line === 'FS:1' || line === 'FS:0') update(line === 'FS:1');
       },
-      () => update(false),
+      () => {
+        // A crashed watcher must not silently disable fullscreen yielding:
+        // restore accessibility and relaunch unless a deliberate stop won
+        // or the relaunch budget ran out.
+        update(false);
+        if (this.stopWatcher !== stop || generation !== this.generation) return;
+        delete this.stopWatcher;
+        if (this.restarts < FullscreenGuard.maxRestarts) {
+          this.restarts += 1;
+          this.startWatcher(pids);
+        }
+      },
     );
+    this.stopWatcher = stop;
   }
 
   stop(): void {
