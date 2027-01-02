@@ -20,6 +20,8 @@ history remains auditable.
 | [0009](0009-observe-deepseek-harness.md)                    | Add DeepSeek Harness as an observed Agent Client          | Ingest DSH `session.jsonl.zstd` logs incrementally, one event per `assistant/message`, with complete-frame decoding.                        |
 | [0010](0010-accept-user-registered-agent-sources.md)        | Accept user-registered agent sources                      | Register any local JSONL agent via `+ Add agent` with Zod-validated, allowlisted-metadata-only ingestion and length-bound client checks.    |
 | [0011](0011-release-guardrails.md)                          | Gate releases on version match, smoke test, and checksums | Publish unsigned Windows builds only when tag matches `package.json`, the packaged UI passes a smoke test, and SHA-256 sums ship alongside. |
+| [0012](0012-edge-docked-floating-widget.md)                 | Yield the desktop to an edge-docked floating widget       | Dock an always-on-top strip to a display edge, yield to fullscreen via a supervised watcher, and persist preferences atomically.            |
+| [0013](0013-render-time-localization.md)                    | Localize the interface at render time over verbatim data  | Keep stored data language-neutral, translate presentation through a type-checked copy table, and localize stored diagnostics on render.     |
 
 ## Writing a new record
 
